@@ -1,0 +1,227 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Windows;
+using Microsoft.Win32;
+using Forms = System.Windows.Forms;
+
+namespace Morphy;
+
+public partial class App : Application
+{
+    private Mutex? instance;
+    private EventWaitHandle? activation;
+    private RegisteredWaitHandle? activationRegistration;
+    private Forms.NotifyIcon? tray;
+    private Forms.ToolStripMenuItem? trayGesture;
+    private MainWindow? main;
+    private DragMonitor? monitor;
+    private bool exiting;
+    private bool trayHintShown;
+
+    internal Store State { get; } = new();
+    internal Engines Engines { get; } = new();
+    internal WorkQueue Queue { get; private set; } = null!;
+    internal static App Instance => (App)Current;
+    internal bool Exiting => exiting;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        instance = new Mutex(true, "Local\\Kixha.Morphy.App.1", out var firstInstance);
+        activation = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\Kixha.Morphy.Activate.1");
+        if (!firstInstance)
+        {
+            activation.Set();
+            Shutdown();
+            return;
+        }
+        State.Read();
+        Engines.Refresh();
+        Queue = new WorkQueue(State, Engines);
+        Queue.BatchFinished += ShowBatchResult;
+        main = new MainWindow();
+        MainWindow = main;
+        monitor = new DragMonitor(Engines, OnOverlayDrop) { Enabled = State.GestureEnabled };
+        SetTray();
+        activationRegistration = ThreadPool.RegisterWaitForSingleObject(activation,
+            (_, _) => Dispatcher.BeginInvoke(ShowMain), null, Timeout.Infinite, executeOnlyOnce: false);
+        if (!e.Args.Contains("--background"))
+        {
+            if (e.Args.Length > 0) Queue.Add(e.Args.Where(File.Exists));
+            ShowMain();
+        }
+    }
+
+    internal void ShowMain()
+    {
+        if (main is null || exiting) return;
+        main.Show();
+        if (main.WindowState == WindowState.Minimized) main.WindowState = WindowState.Normal;
+        main.Activate();
+    }
+
+    internal void OnMainHidden()
+    {
+        if (trayHintShown) return;
+        trayHintShown = true;
+        Notify("Morphy", "알림 영역에서 실행 중입니다.", Forms.ToolTipIcon.Info);
+    }
+
+    internal void ToggleGesture()
+    {
+        State.GestureEnabled = !State.GestureEnabled;
+        State.Save();
+        if (monitor is not null) monitor.Enabled = State.GestureEnabled;
+        if (trayGesture is not null) trayGesture.Checked = State.GestureEnabled;
+        main?.UpdateGesture();
+    }
+
+    internal static bool RunsOnLogin()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+            var value = key?.GetValue("Morphy") as string;
+            return string.Equals(value, StartupCommand(), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (System.Security.SecurityException) { return false; }
+    }
+
+    internal static void SetLogin(bool start)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+        if (start) key.SetValue("Morphy", StartupCommand());
+        else key.DeleteValue("Morphy", false);
+    }
+
+    private static string StartupCommand() => $"\"{Environment.ProcessPath}\" --background";
+
+    private void SetTray()
+    {
+        var resources = GetResourceStream(new Uri("Switch.ico", UriKind.Relative));
+        using var stream = resources!.Stream;
+        using var icon = new System.Drawing.Icon(stream, 32, 32);
+        var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("Morphy 열기", null, (_, _) => ShowMain());
+        trayGesture = new Forms.ToolStripMenuItem("Ctrl 드래그", null, (_, _) => ToggleGesture()) { Checked = State.GestureEnabled };
+        menu.Items.Add(trayGesture);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("종료", null, (_, _) => RequestExit());
+        tray = new Forms.NotifyIcon { Icon = (System.Drawing.Icon)icon.Clone(), ContextMenuStrip = menu, Text = "Morphy", Visible = true };
+        tray.DoubleClick += (_, _) => ShowMain();
+    }
+
+    private void OnOverlayDrop(string[] files, string? target)
+    {
+        if (target is null)
+        {
+            Queue.Add(files);
+            ShowMain();
+            return;
+        }
+        Queue.StartOverlay(files, target, State.OutputFolder);
+    }
+
+    private void ShowBatchResult(BatchResult result)
+    {
+        if (!result.FromOverlay && main?.IsActive == true) return;
+        var message = result.Failed > 0
+            ? $"완료 {result.Completed}개 · 실패 {result.Failed}개"
+            : result.Canceled > 0 ? $"완료 {result.Completed}개 · 취소 {result.Canceled}개"
+            : $"{result.Completed}개 파일을 {result.Format.ToUpperInvariant()} 형식으로 변환했습니다.";
+        Notify("Morphy", message, result.Failed > 0 ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
+    }
+
+    private void Notify(string title, string message, Forms.ToolTipIcon icon)
+    {
+        if (tray is null) return;
+        tray.BalloonTipTitle = title;
+        tray.BalloonTipText = message;
+        tray.BalloonTipIcon = icon;
+        tray.BalloonTipClicked -= OpenFromNotification;
+        tray.BalloonTipClicked += OpenFromNotification;
+        tray.ShowBalloonTip(4000);
+    }
+
+    private void OpenFromNotification(object? sender, EventArgs e) => ShowMain();
+
+    internal async void RequestExit()
+    {
+        if (exiting) return;
+        if (Queue.IsBusy)
+        {
+            var answer = MessageBox.Show("변환을 취소하고 Morphy를 종료할까요?", "Morphy",
+                MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer != MessageBoxResult.Yes) return;
+        }
+        exiting = true;
+        if (monitor is not null) monitor.Enabled = false;
+        Queue.Cancel();
+        await Queue.Idle;
+        Shutdown();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        monitor?.Dispose();
+        if (tray is not null)
+        {
+            tray.Visible = false;
+            tray.Icon?.Dispose();
+            tray.ContextMenuStrip?.Dispose();
+            tray.Dispose();
+        }
+        activationRegistration?.Unregister(null);
+        activation?.Dispose();
+        instance?.Dispose();
+        base.OnExit(e);
+    }
+}
+
+internal sealed record HistoryItem(string Input, string Format, string[] Outputs, DateTimeOffset Time);
+
+internal sealed class Store
+{
+    private static readonly string Folder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kixha", "Morphy");
+    private sealed class Saved
+    {
+        public bool GestureEnabled { get; set; } = true;
+        public string? OutputFolder { get; set; }
+        public List<HistoryItem> History { get; set; } = [];
+    }
+    private Saved saved = new();
+    public bool GestureEnabled { get => saved.GestureEnabled; set => saved.GestureEnabled = value; }
+    public string? OutputFolder { get => saved.OutputFolder; set => saved.OutputFolder = value; }
+    public List<HistoryItem> History => saved.History;
+
+    public void Read()
+    {
+        try
+        {
+            var path = Path.Combine(Folder, "settings.json");
+            if (File.Exists(path)) saved = JsonSerializer.Deserialize<Saved>(File.ReadAllText(path)) ?? new Saved();
+            if (saved.OutputFolder is not null && !Path.IsPathFullyQualified(saved.OutputFolder)) saved.OutputFolder = null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
+    }
+
+    public void Remember(HistoryItem item)
+    {
+        History.Insert(0, item);
+        if (History.Count > 60) History.RemoveRange(60, History.Count - 60);
+        Save();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            var temp = Path.Combine(Folder, "settings.tmp");
+            File.WriteAllText(temp, JsonSerializer.Serialize(saved));
+            File.Move(temp, Path.Combine(Folder, "settings.json"), overwrite: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
+}
