@@ -1,166 +1,203 @@
 <Window x:Class="Morphy.MainWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Morphy" Width="975" Height="658" MinWidth="748" MinHeight="560"
+ Title="Morphy" Width="944" Height="646" MinWidth="760" MinHeight="562"
  WindowStartupLocation="CenterScreen" Icon="Switch.ico"
- Background="{StaticResource Canvas}" Foreground="{StaticResource Ink}"
+ Background="{StaticResource WindowSurface}" Foreground="{StaticResource Ink}"
  FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" UseLayoutRounding="True"
  SnapsToDevicePixels="True" AllowDrop="True" PreviewDragOver="OnPreviewDragOver"
  PreviewDragLeave="OnPreviewDragLeave" PreviewDrop="OnPreviewDrop">
  <Grid>
-  <Grid.RowDefinitions><RowDefinition Height="69"/><RowDefinition/><RowDefinition Height="42"/></Grid.RowDefinitions>
-  <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
-   <Grid Margin="30,0">
+  <Grid.RowDefinitions><RowDefinition Height="67"/><RowDefinition/><RowDefinition Height="38"/></Grid.RowDefinitions>
+  <Border Background="#CFFFFFFF" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+   <Grid Margin="28,0">
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-     <Border Width="34" Height="34" CornerRadius="9" Background="{StaticResource Accent}">
-      <Path Data="{StaticResource SwitchIcon}" Stroke="{StaticResource OnAccent}" StrokeThickness="1.8"
-       StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="20" Height="20" Stretch="Uniform"
+     <Border Width="33" Height="33" CornerRadius="10" Background="{StaticResource ActionSurface}">
+      <Path Data="{StaticResource SwitchIcon}" Stroke="{StaticResource OnAccent}" StrokeThickness="1.9"
+       StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="20" Height="20" Stretch="Uniform"
        HorizontalAlignment="Center" VerticalAlignment="Center"/>
      </Border>
-     <TextBlock Text="Morphy" Margin="10,0,0,1" VerticalAlignment="Center" FontWeight="Bold" FontSize="23"/>
+     <TextBlock Text="Morphy" Margin="10,0,0,1" VerticalAlignment="Center" FontWeight="Bold" FontSize="21"/>
     </StackPanel>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-     <Button x:Name="GestureButton" Style="{StaticResource Quiet}" Click="ToggleGesture" Margin="0,0,14,0" AutomationProperties.Name="Ctrl 드래그 켜기 또는 끄기">
+     <Button x:Name="GestureButton" Click="ToggleGesture" Margin="0,0,10,0" MinHeight="37" Padding="10,4" Background="{StaticResource AccentSurface}" BorderBrush="{StaticResource AccentSurface}" AutomationProperties.Name="Ctrl 드래그 켜기 또는 끄기">
       <StackPanel Orientation="Horizontal">
-       <Ellipse x:Name="GestureDot" Width="6" Height="6" Fill="{StaticResource Accent}" Margin="0,0,8,0"/>
-       <TextBlock x:Name="GestureText" Text="Ctrl 드래그 켜짐" Foreground="{StaticResource AccentInk}" FontSize="12"/>
+       <Ellipse x:Name="GestureDot" Width="6" Height="6" Fill="{StaticResource Accent}" Margin="0,0,7,0"/>
+       <TextBlock x:Name="GestureText" Text="Ctrl 드래그 켜짐" Foreground="{StaticResource AccentInk}" FontWeight="SemiBold" FontSize="11.5"/>
       </StackPanel>
      </Button>
-     <Button Style="{StaticResource Quiet}" Click="OpenSettings" ToolTip="설정" AutomationProperties.Name="설정" Width="42">
-      <Path Data="{StaticResource GearIcon}" Stroke="{StaticResource Muted}" StrokeThickness="1.4" StrokeLineJoin="Round"
+     <Button x:Name="HistoryButton" Style="{StaticResource Quiet}" Click="ShowHistory" Width="43" Padding="0" ToolTip="변환 기록" AutomationProperties.Name="변환 기록">
+      <Path Data="{StaticResource HistoryIcon}" Stroke="{StaticResource Muted}" StrokeThickness="1.55" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+       Width="19" Height="19" Stretch="Uniform"/>
+     </Button>
+     <Button Style="{StaticResource Quiet}" Click="OpenSettings" ToolTip="설정" AutomationProperties.Name="설정" Width="43" Padding="0">
+      <Path Data="{StaticResource GearIcon}" Stroke="{StaticResource Muted}" StrokeThickness="1.45" StrokeLineJoin="Round"
        Width="18" Height="18" Stretch="Uniform"/>
      </Button>
     </StackPanel>
    </Grid>
   </Border>
 
-  <Grid Grid.Row="1" Margin="30,25,30,0">
-   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="18"/><RowDefinition/></Grid.RowDefinitions>
+  <Grid Grid.Row="1" Margin="29,25,29,0">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="24"/><ColumnDefinition Width="310"/></Grid.ColumnDefinitions>
    <Grid>
-    <TextBlock Text="파일 변환" FontWeight="Bold" FontSize="34" VerticalAlignment="Center"/>
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-     <Button x:Name="HistoryButton" Content="변환 기록" Click="ShowHistory" Margin="0,0,11,0" Style="{StaticResource Quiet}" Foreground="{StaticResource Muted}"/>
-     <Button x:Name="AddButton" Click="ChooseFiles" AutomationProperties.Name="파일 추가">
+    <Grid.RowDefinitions><RowDefinition Height="54"/><RowDefinition Height="41"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid>
+     <TextBlock Text="파일 변환" Margin="1,0,0,5" FontWeight="Bold" FontSize="37" VerticalAlignment="Center"/>
+     <Button x:Name="AddButton" Click="ChooseFiles" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="파일 추가">
       <StackPanel Orientation="Horizontal">
-       <Path Data="{StaticResource PlusIcon}" Width="13" Height="13" Stroke="{StaticResource Accent}" StrokeThickness="1.7"
-        StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"/>
+       <Path Data="{StaticResource PlusIcon}" Width="13" Height="13" Stroke="{StaticResource Accent}" StrokeThickness="1.8"
+        StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
        <TextBlock Text="파일 추가" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
       </StackPanel>
      </Button>
-    </StackPanel>
+    </Grid>
+    <Grid Grid.Row="1" Margin="1,5,0,1">
+     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+      <TextBlock Text="작업 목록" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+      <Border CornerRadius="8" Background="{StaticResource AccentSurface}" MinWidth="24" Padding="6,2" Margin="8,0,0,0" VerticalAlignment="Center">
+       <TextBlock x:Name="QueueCount" Text="0" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AccentInk}" HorizontalAlignment="Center"/>
+      </Border>
+     </StackPanel>
+     <Button x:Name="ClearButton" Content="비우기" Style="{StaticResource Quiet}" Foreground="{StaticResource Muted}" Padding="8,3"
+      HorizontalAlignment="Right" MinHeight="31" FontSize="12" Click="ClearQueue"/>
+    </Grid>
+    <Border Grid.Row="2" x:Name="QueueCard" BorderThickness="1" BorderBrush="{StaticResource Line}"
+     Background="#F7FAFF" CornerRadius="19">
+     <Grid>
+      <ScrollViewer x:Name="RowsScroll" Margin="11,9" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+       <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource CompactScrollBar}"/></ScrollViewer.Resources>
+       <StackPanel x:Name="Rows"/>
+      </ScrollViewer>
+      <Button x:Name="EmptyDrop" Click="ChooseFiles" Padding="0" HorizontalContentAlignment="Stretch"
+       VerticalContentAlignment="Stretch" AutomationProperties.Name="변환할 파일 추가">
+       <Button.Template>
+        <ControlTemplate TargetType="Button">
+         <Border x:Name="DropSurface" BorderBrush="Transparent" BorderThickness="1" CornerRadius="18" Background="Transparent">
+          <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+         </Border>
+         <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="DropSurface" Property="Background" Value="#EEF3FF"/></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="DropSurface" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+         </ControlTemplate.Triggers>
+        </ControlTemplate>
+       </Button.Template>
+       <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+        <Viewbox Width="218" Height="131" HorizontalAlignment="Center" IsHitTestVisible="False">
+         <Canvas Width="218" Height="131">
+          <Ellipse Canvas.Left="35" Canvas.Top="8" Width="148" Height="115" Fill="#ECF1FD"/>
+          <Path Data="M 24 81 C 31 111 180 114 196 76 M 33 49 C 49 21 172 19 188 43"
+           Stroke="#CDD9F7" StrokeThickness="1.2" StrokeDashArray="2 4" StrokeStartLineCap="Round"/>
+          <Path Data="M 65 28 H 91 L 108 45 V 94 Q 108 103 99 103 H 65 Q 56 103 56 94 V 37 Q 56 28 65 28 Z"
+           Stroke="#B8C8F1" StrokeThickness="1.4">
+           <Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#FFFFFF"/><GradientStop Color="#E7EEFF" Offset="1"/></LinearGradientBrush></Path.Fill>
+           <Path.Effect><DropShadowEffect Color="#456CC0" BlurRadius="14" ShadowDepth="5" Direction="270" Opacity="0.17"/></Path.Effect>
+           <Path.RenderTransform><RotateTransform Angle="-12" CenterX="82" CenterY="65"/></Path.RenderTransform>
+          </Path>
+          <Path Data="M 73 58 H 88 M 73 66 H 85 M 73 74 H 82" Stroke="#819BD7" StrokeThickness="1.7" StrokeStartLineCap="Round">
+           <Path.RenderTransform><RotateTransform Angle="-12" CenterX="82" CenterY="65"/></Path.RenderTransform>
+          </Path>
+          <Path Data="M 123 19 H 150 L 168 37 V 87 Q 168 97 158 97 H 123 Q 113 97 113 87 V 29 Q 113 19 123 19 Z"
+           Stroke="#7E9BF2" StrokeThickness="1.4">
+           <Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#EDF4FF"/><GradientStop Color="#C8D8FF" Offset="1"/></LinearGradientBrush></Path.Fill>
+           <Path.Effect><DropShadowEffect Color="#456CC0" BlurRadius="15" ShadowDepth="5" Direction="270" Opacity="0.24"/></Path.Effect>
+           <Path.RenderTransform><RotateTransform Angle="12" CenterX="139" CenterY="58"/></Path.RenderTransform>
+          </Path>
+          <Path Data="M 150 19 V 34 Q 150 37 153 37 H 168 M 127 67 L 134 60 L 141 67 L 146 62 L 154 70 M 127 75 H 154"
+           Stroke="#5573D4" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeLineJoin="Round">
+           <Path.RenderTransform><RotateTransform Angle="12" CenterX="139" CenterY="58"/></Path.RenderTransform>
+          </Path>
+          <Border Canvas.Left="89" Canvas.Top="48" Width="41" Height="41" CornerRadius="13" Background="{StaticResource ActionSurface}">
+           <Border.Effect><DropShadowEffect Color="#365EDC" BlurRadius="16" ShadowDepth="4" Direction="270" Opacity="0.30"/></Border.Effect>
+           <Path Data="{StaticResource SwitchIcon}" Width="23" Height="23" Stretch="Uniform" Stroke="White" StrokeThickness="1.8"
+            StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+          </Border>
+         </Canvas>
+        </Viewbox>
+        <TextBlock Text="파일을 끌어다 놓으세요" HorizontalAlignment="Center" Margin="0,6,0,0" FontSize="18" FontWeight="SemiBold"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,9,0,0">
+         <Border BorderBrush="{StaticResource Line}" Background="White" BorderThickness="1" CornerRadius="6" Padding="7,1" VerticalAlignment="Center">
+          <TextBlock Text="Ctrl" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AccentInk}"/>
+         </Border>
+         <TextBlock Text="을 누른 채 끌면 빠른 변환" Margin="7,0,0,0" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center"/>
+        </StackPanel>
+       </StackPanel>
+      </Button>
+     </Grid>
+    </Border>
+    <TextBlock x:Name="QueueMessage" Grid.Row="3" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}"
+     Margin="0,9,0,0" Visibility="Collapsed"/>
    </Grid>
 
-   <Border Grid.Row="2" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="16" ClipToBounds="True">
-    <Grid>
-     <Grid.ColumnDefinitions><ColumnDefinition Width="1.95*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-     <Grid Margin="20,16,20,18">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <Grid Margin="0,0,0,9">
-       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-        <TextBlock Text="작업 목록" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
-        <Border CornerRadius="5" Background="{StaticResource Raised}" MinWidth="25" Padding="6,1" Margin="10,0,0,0" VerticalAlignment="Center">
-         <TextBlock x:Name="QueueCount" Text="0" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Muted}" HorizontalAlignment="Center"/>
-        </Border>
-       </StackPanel>
-       <Button x:Name="ClearButton" Content="비우기" Style="{StaticResource Quiet}" Foreground="{StaticResource Muted}"
-        HorizontalAlignment="Right" MinHeight="32" FontSize="12" Click="ClearQueue"/>
-      </Grid>
-
-      <Border Grid.Row="1" x:Name="QueueCard" BorderThickness="1" BorderBrush="{StaticResource Line}"
-       Background="#19191B" CornerRadius="12">
-       <Grid>
-        <ScrollViewer x:Name="RowsScroll" Margin="9" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
-         <StackPanel x:Name="Rows"/>
-        </ScrollViewer>
-        <Button x:Name="EmptyDrop" Click="ChooseFiles" Padding="0" HorizontalContentAlignment="Stretch"
-         VerticalContentAlignment="Stretch" AutomationProperties.Name="변환할 파일 추가">
-         <Button.Template>
-          <ControlTemplate TargetType="Button">
-           <Border x:Name="DropSurface" BorderBrush="Transparent" BorderThickness="1" CornerRadius="11" Background="Transparent">
-            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-           </Border>
-           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="DropSurface" Property="Background" Value="#1F1D1E"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="DropSurface" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
-           </ControlTemplate.Triggers>
-          </ControlTemplate>
-         </Button.Template>
-         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-          <Viewbox Width="127" Height="83" HorizontalAlignment="Center" IsHitTestVisible="False">
-           <Canvas Width="127" Height="83">
-            <Path Data="M 7 42 L 20 42 M 13.5 35.5 L 13.5 48.5 M 109 19 L 118 19 M 113.5 14.5 L 113.5 23.5"
-             Stroke="#62534B" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-            <Path Data="M 32 15 H 58 L 71 28 V 70 A 6 6 0 0 1 65 76 H 32 A 6 6 0 0 1 26 70 V 21 A 6 6 0 0 1 32 15 Z"
-             Fill="#242225" Stroke="#5B5050" StrokeThickness="1.4"/>
-            <Path Data="M 58 15 V 26 A 2 2 0 0 0 60 28 H 70 M 37 54 H 49 M 37 61 H 49"
-             Stroke="#8D7770" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-            <Path Data="M 69 4 H 95 L 108 17 V 59 A 6 6 0 0 1 102 65 H 69 A 6 6 0 0 1 63 59 V 10 A 6 6 0 0 1 69 4 Z"
-             Fill="#3A2C24" Stroke="#C49365" StrokeThickness="1.55"/>
-            <Path Data="M 95 4 V 15 A 2 2 0 0 0 97 17 H 107 M 52 40 H 88 M 82 34 L 88 40 L 82 46"
-             Stroke="{StaticResource Accent}" StrokeThickness="1.65" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-           </Canvas>
-          </Viewbox>
-          <TextBlock Text="변환할 파일을 놓으세요" HorizontalAlignment="Center" Margin="0,15,0,0" FontSize="18" FontWeight="SemiBold"/>
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0">
-           <Border BorderBrush="#504748" Background="{StaticResource Raised}" BorderThickness="1" CornerRadius="5" Padding="7,1">
-            <TextBlock Text="Ctrl" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Accent}"/>
-           </Border>
-           <TextBlock Text="을 누른 채 끌면 빠른 변환" Margin="6,0,0,0" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center"/>
-          </StackPanel>
-         </StackPanel>
-        </Button>
+   <Border Grid.Column="2" Margin="0,1,0,0" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="20">
+    <Grid Margin="18,17,18,17">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <StackPanel>
+      <TextBlock Text="변환 형식" FontSize="16" FontWeight="Bold" Margin="1,0,0,11"/>
+      <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Height="58" Margin="0,0,0,13">
+       <Grid Margin="11,0">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="35"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+         <Border Width="29" Height="29" CornerRadius="8" Background="{StaticResource AccentSurface}">
+          <Path Data="{StaticResource FileIcon}" Stroke="{StaticResource AccentInk}" StrokeThickness="1.55" Width="15" Height="15"
+           HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="Uniform" StrokeLineJoin="Round"/>
+         </Border>
+         <TextBlock x:Name="SourceFormat" Text="원본" Margin="7,0,0,0" FontWeight="SemiBold" FontSize="11.5" TextTrimming="CharacterEllipsis"
+          VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+        </StackPanel>
+        <Path Grid.Column="1" Data="{StaticResource ArrowIcon}" Stroke="{StaticResource Accent}" StrokeThickness="1.5" Width="16" Height="16"
+         HorizontalAlignment="Center" VerticalAlignment="Center" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform"/>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+         <TextBlock x:Name="TargetFormat" Text="결과" Margin="0,0,7,0" FontWeight="SemiBold" FontSize="11.5" TextTrimming="CharacterEllipsis"
+          VerticalAlignment="Center" Foreground="{StaticResource AccentInk}"/>
+         <Border Width="29" Height="29" CornerRadius="8" Background="{StaticResource AccentSurface}">
+          <Path Data="{StaticResource SwitchIcon}" Stroke="{StaticResource AccentInk}" StrokeThickness="1.6" Width="16" Height="16"
+           HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="Uniform" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+         </Border>
+        </StackPanel>
        </Grid>
       </Border>
-      <TextBlock x:Name="QueueMessage" Grid.Row="2" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}"
-       Margin="0,9,0,0" Visibility="Collapsed"/>
-     </Grid>
-
-     <Border Grid.Column="1" Background="#242225" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" CornerRadius="0,15,15,0">
-      <Grid Margin="20,19,20,18">
-       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-       <TextBlock Text="변환 형식" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,15"/>
-       <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel>
-         <TextBlock x:Name="FormatEmpty" Text="파일을 추가하면 표시됩니다" FontSize="13" Foreground="{StaticResource Muted}"
-          TextWrapping="Wrap" Margin="0,0,0,12"/>
-         <WrapPanel x:Name="FormatChoices"/>
-         <TextBlock x:Name="FormatNote" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap"
-          Visibility="Collapsed" Margin="0,3,0,8"/>
-         <Button x:Name="EngineAction" Content="변환 엔진 설정" Click="OpenSettings" Visibility="Collapsed" HorizontalAlignment="Left"
-          Style="{StaticResource Quiet}" Foreground="{StaticResource Accent}"/>
-        </StackPanel>
-       </ScrollViewer>
-       <StackPanel Grid.Row="2" Margin="0,13,0,0">
-        <Border Height="1" Background="{StaticResource Line}" Margin="0,0,0,15"/>
-        <TextBlock Text="저장 위치" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,7"/>
-        <Button x:Name="OutputButton" Click="ChooseOutput" HorizontalContentAlignment="Stretch" Padding="10,7" Margin="0,0,0,11"
-         Background="{StaticResource Raised}" AutomationProperties.Name="저장 위치 선택">
-         <Grid>
-          <Grid.ColumnDefinitions><ColumnDefinition Width="23"/><ColumnDefinition Width="*"/><ColumnDefinition Width="14"/></Grid.ColumnDefinitions>
-          <Path Data="{StaticResource FolderIcon}" Stroke="{StaticResource Muted}" StrokeThickness="1.4" StrokeLineJoin="Round"
-           Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-          <TextBlock x:Name="OutputLabel" Grid.Column="1" Text="원본 파일 옆" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-          <Path Grid.Column="2" Data="M 2 4 L 6 8 L 10 4" Stroke="{StaticResource Muted}" StrokeThickness="1.3" StrokeLineJoin="Round"
-           VerticalAlignment="Center" HorizontalAlignment="Right"/>
-         </Grid>
-        </Button>
-        <ProgressBar x:Name="BatchProgress" Height="3" Minimum="0" Foreground="{StaticResource Accent}" Background="{StaticResource Line}"
-         Margin="0,0,0,8" Visibility="Collapsed"/>
-        <Button x:Name="RunButton" Click="RunOrCancel" Style="{StaticResource Primary}" IsEnabled="False" MinHeight="45"
-         HorizontalContentAlignment="Stretch" Padding="13,7">
-         <Grid>
-          <TextBlock x:Name="RunLabel" Text="변환 시작" FontWeight="Bold" Foreground="{StaticResource OnAccent}" VerticalAlignment="Center"/>
-          <Path Data="{StaticResource ArrowIcon}" Stroke="{StaticResource OnAccent}" StrokeThickness="1.5" StrokeStartLineCap="Round"
-           StrokeEndLineCap="Round" Width="17" Height="15" Stretch="Uniform" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-         </Grid>
-        </Button>
-       </StackPanel>
-      </Grid>
-     </Border>
+     </StackPanel>
+     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource CompactScrollBar}"/></ScrollViewer.Resources>
+      <StackPanel>
+       <TextBlock x:Name="FormatEmpty" Text="파일을 추가하면 형식이 표시됩니다" FontSize="12" Foreground="{StaticResource Muted}"
+        TextWrapping="Wrap" Margin="1,0,0,8"/>
+       <UniformGrid x:Name="FormatChoices" Columns="3" Margin="0,0,-7,0"/>
+       <TextBlock x:Name="FormatNote" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap"
+        Visibility="Collapsed" Margin="1,3,0,8"/>
+       <Button x:Name="EngineAction" Content="변환 엔진 설정" Click="OpenSettings" Visibility="Collapsed" HorizontalAlignment="Left"
+        Style="{StaticResource Quiet}" Foreground="{StaticResource AccentInk}"/>
+      </StackPanel>
+     </ScrollViewer>
+     <StackPanel Grid.Row="2" Margin="0,9,0,0">
+      <Border Height="1" Background="{StaticResource Line}" Margin="0,0,0,12"/>
+      <TextBlock Text="저장 위치" FontWeight="SemiBold" FontSize="12" Margin="1,0,0,6"/>
+      <Button x:Name="OutputButton" Click="ChooseOutput" HorizontalContentAlignment="Stretch" Padding="10,7" Margin="0,0,0,9"
+       Background="{StaticResource Raised}" AutomationProperties.Name="저장 위치 선택">
+       <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="23"/><ColumnDefinition/><ColumnDefinition Width="14"/></Grid.ColumnDefinitions>
+        <Path Data="{StaticResource FolderIcon}" Stroke="{StaticResource AccentInk}" StrokeThickness="1.4" StrokeLineJoin="Round"
+         Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+        <TextBlock x:Name="OutputLabel" Grid.Column="1" Text="원본 파일 옆" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+        <Path Grid.Column="2" Data="M 2 4 L 6 8 L 10 4" Stroke="{StaticResource Muted}" StrokeThickness="1.3" StrokeLineJoin="Round"
+         VerticalAlignment="Center" HorizontalAlignment="Right"/>
+       </Grid>
+      </Button>
+      <ProgressBar x:Name="BatchProgress" Height="4" Minimum="0" Foreground="{StaticResource Accent}" Background="{StaticResource Line}"
+       Margin="0,0,0,8" Visibility="Collapsed"/>
+      <Button x:Name="RunButton" Click="RunOrCancel" Style="{StaticResource Primary}" IsEnabled="False" MinHeight="45"
+       HorizontalContentAlignment="Stretch" Padding="13,7">
+       <Grid>
+        <TextBlock x:Name="RunLabel" Text="변환 시작" FontWeight="Bold" Foreground="{StaticResource OnAccent}" VerticalAlignment="Center"/>
+        <Path Data="{StaticResource ArrowIcon}" Stroke="{StaticResource OnAccent}" StrokeThickness="1.65" StrokeStartLineCap="Round"
+         StrokeEndLineCap="Round" Width="16" Height="15" Stretch="Uniform" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+       </Grid>
+      </Button>
+     </StackPanel>
     </Grid>
    </Border>
   </Grid>
-
-  <TextBlock Grid.Row="2" Margin="31,0" Text="Powered By Kixha" Foreground="{StaticResource Muted}" FontSize="11" VerticalAlignment="Center"/>
+  <TextBlock Grid.Row="2" Margin="30,0" Text="Powered By Kixha" Foreground="{StaticResource Muted}" FontSize="10.5" VerticalAlignment="Center"/>
  </Grid>
 </Window>

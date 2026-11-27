@@ -2,7 +2,6 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -116,7 +115,7 @@ internal sealed class DragMonitor : IDisposable
             dismissed = true;
             return;
         }
-        panel.ProbeAt(cursor);
+        panel.ProbeAt(cursor, origin);
     }
 
     public void Dispose()
@@ -128,16 +127,15 @@ internal sealed class DragMonitor : IDisposable
 
 internal sealed class DropPanel : Window
 {
-    private const double PanelWidth = 320;
-    private const string OpenQueue = "#queue";
     private readonly Action<string[], string?> onDrop;
     private readonly Engines engines;
     private readonly Grid surface = new() { Background = View.Brush("#02000000") };
     private readonly nint handle;
-    private readonly Dictionary<string, Border> targets = new();
+    private QuickConvertView? view;
     private string[] files = [];
-    private string? highlighted;
+    private int movementThreshold;
     private NativeDrag.Point anchor;
+    private NativeDrag.Point source;
     private NativeDrag.Point lastProbe;
     private bool moved;
     private int stateVersion;
@@ -163,7 +161,7 @@ internal sealed class DropPanel : Window
         Content = surface;
         PreviewDragEnter += Track;
         PreviewDragOver += Track;
-        PreviewDragLeave += (_, _) => Highlight(null);
+        PreviewDragLeave += (_, _) => view?.Highlight(null);
         PreviewDrop += Accept;
         handle = new WindowInteropHelper(this).EnsureHandle();
         HwndSource.FromHwnd(handle)?.AddHook(NoActivate);
@@ -176,9 +174,10 @@ internal sealed class DropPanel : Window
         return 3;
     }
 
-    public void ProbeAt(NativeDrag.Point cursor)
+    public void ProbeAt(NativeDrag.Point cursor, NativeDrag.Point source)
     {
         if (HasFiles) return;
+        this.source = source;
         if (IsVisible && Math.Abs(cursor.X - lastProbe.X) < 20 && Math.Abs(cursor.Y - lastProbe.Y) < 20) return;
         lastProbe = cursor;
         if (!IsVisible)
@@ -196,8 +195,7 @@ internal sealed class DropPanel : Window
         if (IsVisible) Hide();
         surface.Children.Clear();
         files = [];
-        targets.Clear();
-        Highlight(null);
+        view = null;
         moved = false;
     }
 
@@ -218,7 +216,7 @@ internal sealed class DropPanel : Window
             return;
         }
         var target = GetTarget(e);
-        Highlight(target);
+        view?.Highlight(target);
         if (target is not null && e.AllowedEffects.HasFlag(DragDropEffects.Copy)) e.Effects = DragDropEffects.Copy;
     }
 
@@ -230,153 +228,58 @@ internal sealed class DropPanel : Window
         e.Effects = target is not null && e.AllowedEffects.HasFlag(DragDropEffects.Copy) ? DragDropEffects.Copy : DragDropEffects.None;
         Reset();
         if (e.Effects == DragDropEffects.Copy)
-            Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => onDrop(paths, target == OpenQueue ? null : target));
+            Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => onDrop(paths, target == QuickConvertView.OpenQueue ? null : target));
     }
 
     private string? GetTarget(DragEventArgs args)
     {
-        if (!moved && NativeDrag.GetCursorPos(out var cursor))
-            moved = Math.Abs(cursor.X - anchor.X) >= 13 || Math.Abs(cursor.Y - anchor.Y) >= 13;
-        if (!moved) return null;
-        DependencyObject? hit = surface.InputHitTest(args.GetPosition(surface)) as DependencyObject;
-        while (hit is FrameworkElement element)
+        if (view is null || !NativeDrag.GetCursorPos(out var cursor)) return null;
+        var target = view.TargetAt(args.GetPosition(view));
+        if (!moved)
         {
-            if (element.Tag is string key && targets.ContainsKey(key)) return key;
-            hit = VisualTreeHelper.GetParent(element);
+            var distance = Math.Max(Math.Abs(cursor.X - anchor.X), Math.Abs(cursor.Y - anchor.Y));
+            moved = distance >= movementThreshold;
         }
-        return null;
+        return moved ? target : null;
     }
 
     private void Present()
     {
         var formats = Formats.Common(files, engines);
-        var header = new Grid { Height = 43, Margin = new Thickness(0, 0, 0, 9) };
-        var headerText = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(44, 0, 0, 0) };
-        headerText.Children.Add(new TextBlock
+        var engineMissing = formats.Length == 0 && Formats.Common(files, engines, onlyReady: false).Length > 0;
+        var area = NativeDrag.WorkArea(anchor, out var displayScale);
+        var naturalSize = QuickConvertView.NaturalSize(formats.Length);
+        var nearby = Math.Abs(source.X - anchor.X) <= 138 * displayScale && Math.Abs(source.Y - anchor.Y) <= 86 * displayScale;
+        // Keep the drop targets beyond both the drag image and the source item when they are close.
+        var gap = (int)Math.Min(62 * displayScale, (area.Right - area.Left) / 8.0);
+        var rightStart = Math.Clamp((nearby ? Math.Max(anchor.X, source.X) : anchor.X) + gap, area.Left, area.Right);
+        var leftEnd = Math.Clamp((nearby ? Math.Min(anchor.X, source.X) : anchor.X) - gap, area.Left, area.Right);
+        var rightSpace = area.Right - rightStart;
+        var leftSpace = leftEnd - area.Left;
+        var opensRight = rightSpace >= naturalSize.Width * displayScale || rightSpace >= leftSpace;
+        var sideSpace = opensRight ? rightSpace : leftSpace;
+        var fit = Math.Min(1, Math.Min(sideSpace / (naturalSize.Width * displayScale),
+            (area.Bottom - area.Top) / (naturalSize.Height * displayScale)));
+        if (fit <= 0)
         {
-            Text = "빠른 변환", FontSize = 14, FontWeight = FontWeights.Bold, Foreground = View.Resource("NightText")
-        });
-        headerText.Children.Add(new TextBlock
-        {
-            Text = files.Length == 1 ? Path.GetFileName(files[0]) : $"{files.Length}개 파일", FontSize = 11,
-            Foreground = View.Resource("NightMuted"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 3, 0, 0)
-        });
-        header.Children.Add(headerText);
-        var icon = new System.Windows.Shapes.Path
-        {
-            Data = (Geometry)App.Instance.FindResource("SwitchIcon"), Stroke = View.Resource("OnAccent"), StrokeThickness = 1.65,
-            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-            Width = 17, Height = 17, Stretch = Stretch.Uniform
-        };
-        header.Children.Add(new Border
-        {
-            Width = 33, Height = 33, CornerRadius = new CornerRadius(8), Background = View.Resource("Accent"),
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Child = icon
-        });
-
-        var stack = new StackPanel();
-        stack.Children.Add(header);
-        if (formats.Length > 0)
-        {
-            var cells = new UniformGrid { Columns = 4, Margin = new Thickness(-2, 0, -2, 7) };
-            foreach (var format in formats)
-                cells.Children.Add(CreateTarget(format.Key, format.Label, format.Name, isFormat: true));
-            stack.Children.Add(cells);
+            Reset();
+            return;
         }
-        else
-        {
-            stack.Children.Add(new TextBlock
-            {
-                Text = Formats.Common(files, engines, onlyReady: false).Length > 0 ? "변환 엔진이 필요합니다" : "공통 변환 형식이 없습니다",
-                Foreground = View.Resource("NightMuted"), FontSize = 12, Margin = new Thickness(1, 0, 0, 10)
-            });
-        }
-        var footer = new Grid { Height = 36 };
-        var queueTarget = CreateTarget(OpenQueue, "작업 목록으로", null, isFormat: false);
-        queueTarget.Width = 132;
-        queueTarget.HorizontalAlignment = HorizontalAlignment.Left;
-        footer.Children.Add(queueTarget);
-        footer.Children.Add(new TextBlock
-        {
-            Text = "Powered By Kixha", Foreground = View.Resource("NightMuted"), FontSize = 10,
-            Margin = new Thickness(0, 0, 1, 3), HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom
-        });
-        stack.Children.Add(footer);
+        view = new QuickConvertView(files, formats, engineMissing, opensRight);
         surface.Children.Clear();
-        surface.Children.Add(new Border
-        {
-            Background = View.Resource("Night"), BorderBrush = View.Resource("NightLine"),
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(13, 10, 13, 10),
-            Child = stack
-        });
-        var rows = (formats.Length + 3) / 4;
-        var height = 10 + 43 + 9 + (rows == 0 ? 27 : rows * 44 + 7) + 36 + 10 + 2;
-        Width = PanelWidth;
-        Height = height;
-        var area = NativeDrag.WorkArea(anchor, out var scale);
-        var widthPx = (int)Math.Ceiling(PanelWidth * scale);
-        var heightPx = (int)Math.Ceiling(height * scale);
-        var left = Math.Clamp(anchor.X - (int)(33 * scale), area.Left, Math.Max(area.Left, area.Right - widthPx));
-        var preferredTop = anchor.Y - (int)(25 * scale);
-        if (preferredTop + heightPx > area.Bottom && anchor.Y - heightPx + (int)(23 * scale) >= area.Top)
-            preferredTop = anchor.Y - heightPx + (int)(23 * scale);
-        var top = Math.Clamp(preferredTop, area.Top, Math.Max(area.Top, area.Bottom - heightPx));
+        surface.Children.Add(view);
+        view.HorizontalAlignment = HorizontalAlignment.Left;
+        view.VerticalAlignment = VerticalAlignment.Top;
+        if (fit < 1) view.LayoutTransform = new ScaleTransform(fit, fit);
+        Width = view.Width * fit;
+        Height = view.Height * fit;
+        var scale = displayScale * fit;
+        var widthPx = Math.Min(sideSpace, (int)Math.Ceiling(view.Width * scale));
+        var heightPx = Math.Min(area.Bottom - area.Top, (int)Math.Ceiling(view.Height * scale));
+        var left = opensRight ? rightStart : leftEnd - widthPx;
+        var top = Math.Clamp(anchor.Y - (int)Math.Round((view.Height / 2 - 9) * scale), area.Top, area.Bottom - heightPx);
         NativeDrag.Place(handle, left, top, widthPx, heightPx);
-    }
-
-    private Border CreateTarget(string key, string label, string? tooltip, bool isFormat)
-    {
-        var text = new TextBlock
-        {
-            Text = label, FontSize = isFormat ? 13 : 12, FontWeight = FontWeights.SemiBold,
-            Foreground = View.Resource("NightText"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-        };
-        var tile = new Border
-        {
-            Tag = key, CornerRadius = new CornerRadius(7), Height = isFormat ? 40 : 36,
-            Margin = isFormat ? new Thickness(2) : new Thickness(0),
-            Background = View.Resource(isFormat ? "Raised" : "Night"), BorderBrush = View.Resource("NightLine"),
-            BorderThickness = new Thickness(1), ToolTip = tooltip
-        };
-        if (isFormat) tile.Child = text;
-        else
-        {
-            var content = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-            content.Children.Add(text);
-            content.Children.Add(new System.Windows.Shapes.Path
-            {
-                Data = (Geometry)App.Instance.FindResource("ArrowIcon"), Stroke = View.Resource("NightMuted"),
-                StrokeThickness = 1.5, Width = 12, Height = 12, Stretch = Stretch.Uniform,
-                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 0, 0, 0)
-            });
-            tile.Child = content;
-        }
-        System.Windows.Automation.AutomationProperties.SetName(tile, label);
-        targets[key] = tile;
-        return tile;
-    }
-
-    private void Highlight(string? key)
-    {
-        if (highlighted == key) return;
-        if (highlighted is not null && targets.TryGetValue(highlighted, out var old))
-        {
-            PaintTarget(old, highlighted, false);
-        }
-        highlighted = key;
-        if (key is null || !targets.TryGetValue(key, out var next)) return;
-        PaintTarget(next, key, true);
-    }
-
-    private static void PaintTarget(Border target, string key, bool active)
-    {
-        target.Background = View.Resource(active ? "Accent" : key == OpenQueue ? "Night" : "Raised");
-        target.BorderBrush = View.Resource(active ? "Accent" : "NightLine");
-        var text = target.Child as TextBlock ?? (TextBlock)((StackPanel)target.Child).Children[0];
-        text.Foreground = View.Resource(active ? "OnAccent" : "NightText");
-        if (target.Child is StackPanel content && content.Children[1] is System.Windows.Shapes.Path arrow)
-            arrow.Stroke = View.Resource(active ? "OnAccent" : "NightMuted");
+        movementThreshold = Math.Max(10, (int)Math.Round(12 * displayScale));
     }
 }
 

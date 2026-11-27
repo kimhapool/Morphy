@@ -40,7 +40,7 @@ public partial class MainWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        View.UseDarkFrame(this);
+        View.UseWindowFrame(this);
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -106,7 +106,7 @@ public partial class MainWindow : Window
 
     private void RenderFormats()
     {
-        var paths = Queue.Items.Where(item => item.CanConvert).Select(item => item.Path).ToArray();
+        var paths = PendingPaths();
         var ready = Formats.Common(paths, Application.Engines);
         var all = Formats.Common(paths, Application.Engines, onlyReady: false);
         var signature = string.Join('|', ready.Select(format => format.Key));
@@ -119,11 +119,16 @@ public partial class MainWindow : Window
             {
                 var choice = new RadioButton
                 {
-                    Content = format.Label, IsChecked = selection == format.Key, ToolTip = format.Name, GroupName = "OutputFormat",
+                    Content = FormatChoice(format), IsChecked = selection == format.Key, ToolTip = format.Name, GroupName = "OutputFormat",
                     Style = (Style)FindResource("FormatRadio")
                 };
                 AutomationProperties.SetName(choice, format.Label);
-                choice.Checked += (_, _) => { selection = format.Key; RenderFormatNote(paths); RenderRun(); };
+                choice.Checked += (_, _) =>
+                {
+                    selection = format.Key;
+                    UpdateFormatSummary(PendingPaths());
+                    RenderRun();
+                };
                 FormatChoices.Children.Add(choice);
             }
         }
@@ -134,11 +139,29 @@ public partial class MainWindow : Window
             : "이 파일을 변환하려면 엔진을 설치하세요.";
         var missingEngine = ready.Length < all.Length;
         EngineAction.Visibility = missingEngine ? Visibility.Visible : Visibility.Collapsed;
-        RenderFormatNote(paths);
+        UpdateFormatSummary(paths);
     }
 
-    private void RenderFormatNote(IReadOnlyList<string> paths)
+    private string[] PendingPaths() => Queue.Items.Where(item => item.CanConvert).Select(item => item.Path).ToArray();
+
+    private static StackPanel FormatChoice(Format format)
     {
+        var tone = FormatVisuals.For(format.Key);
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(FormatVisuals.Glyph(tone.Glyph, tone.Ink, 13));
+        var label = FormatVisuals.Text(format.Label, 12.5, FontWeights.SemiBold, View.Resource("Ink"));
+        label.Margin = new Thickness(6, 0, 0, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(label);
+        return row;
+    }
+
+    private void UpdateFormatSummary(IReadOnlyList<string> paths)
+    {
+        var types = paths.Select(Formats.Extension).Distinct().Take(2).ToArray();
+        SourceFormat.Text = types.Length == 1 && types[0].Length <= 5
+            ? types[0].ToUpperInvariant() : paths.Count > 0 ? $"{paths.Count}개 파일" : "원본";
+        TargetFormat.Text = selection?.ToUpperInvariant() ?? "결과";
         var hint = selection switch
         {
             "gif" when paths.Any(path => Formats.Kind(path) == Family.Video) => "동영상의 처음 30초까지 GIF로 변환됩니다.",
@@ -161,9 +184,9 @@ public partial class MainWindow : Window
     {
         var row = new Border
         {
-            CornerRadius = new CornerRadius(8), Background = View.Resource("Surface"),
-            BorderBrush = View.Resource("Line"), BorderThickness = new Thickness(1),
-            Margin = new Thickness(0, 0, 0, 7), Padding = new Thickness(10, 7, 5, 7), MinHeight = 57
+            Background = Brushes.Transparent,
+            BorderBrush = View.Resource("Line"), BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(6, 8, 3, 8), MinHeight = 55
         };
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
@@ -171,18 +194,9 @@ public partial class MainWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.Child = grid;
-        var extension = Formats.Extension(item.Path).ToUpperInvariant();
-        grid.Children.Add(new Border
-        {
-            Background = View.Resource("AccentSurface"), CornerRadius = new CornerRadius(6),
-            Width = 41, Height = 32, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left,
-            Child = new TextBlock
-            {
-                Text = extension.Length > 5 ? extension[..5] : extension, Foreground = View.Resource("AccentInk"),
-                FontSize = 11, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center
-            }
-        });
+        var badge = FormatVisuals.Badge(Formats.Extension(item.Path), 36);
+        badge.HorizontalAlignment = HorizontalAlignment.Left;
+        grid.Children.Add(badge);
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         text.Children.Add(new TextBlock
         {
@@ -308,14 +322,14 @@ internal static class View
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(nint handle, int attribute, ref int value, int size);
 
-    public static void UseDarkFrame(Window window)
+    public static void UseWindowFrame(Window window)
     {
         var handle = new WindowInteropHelper(window).Handle;
-        var dark = 1;
+        var dark = 0;
         if (DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int)) != 0)
             DwmSetWindowAttribute(handle, 19, ref dark, sizeof(int));
-        var caption = 0x00161414;
-        var border = 0x0037363A;
+        var caption = 0x00FFF9F7;
+        var border = 0x00F4E4DC;
         DwmSetWindowAttribute(handle, 35, ref caption, sizeof(int));
         DwmSetWindowAttribute(handle, 34, ref border, sizeof(int));
     }

@@ -50,7 +50,7 @@ internal class UtilityWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        View.UseDarkFrame(this);
+        View.UseWindowFrame(this);
     }
 }
 
