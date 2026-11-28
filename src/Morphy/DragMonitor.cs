@@ -277,7 +277,7 @@ internal sealed class DropPanel : Window
         var widthPx = Math.Min(sideSpace, (int)Math.Ceiling(view.Width * scale));
         var heightPx = Math.Min(area.Bottom - area.Top, (int)Math.Ceiling(view.Height * scale));
         var left = opensRight ? rightStart : leftEnd - widthPx;
-        var top = Math.Clamp(anchor.Y - (int)Math.Round((view.Height / 2 - 9) * scale), area.Top, area.Bottom - heightPx);
+        var top = Math.Clamp(anchor.Y - (int)Math.Round(view.AnchorY * scale), area.Top, area.Bottom - heightPx);
         NativeDrag.Place(handle, left, top, widthPx, heightPx);
         movementThreshold = Math.Max(10, (int)Math.Round(12 * displayScale));
     }
