@@ -12,7 +12,8 @@
     <ApplicationIcon>Switch.ico</ApplicationIcon>
     <AssemblyName>Morphy</AssemblyName>
     <Product>Morphy</Product>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
+    <RhwpArchive Condition="'$(RhwpArchive)' == ''">$(MSBuildProjectDirectory)\obj\engines\rhwp-v0.9.1-windows-x86_64.zip</RhwpArchive>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
@@ -25,5 +26,13 @@
     <PackageReference Include="Magick.NET-Q8-x64" Version="15.0.0" />
     <Resource Include="Switch.ico" />
     <Resource Include="THIRD-PARTY-NOTICES.txt" />
+    <EmbeddedResource Include="$(RhwpArchive)" LogicalName="Morphy.Rhwp.zip" />
   </ItemGroup>
+  <Target Name="PrepareRhwp" BeforeTargets="PrepareForBuild">
+    <Exec Condition="!Exists('$(RhwpArchive)')" Command="powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\build\Get-Rhwp.ps1&quot; -Destination &quot;$(RhwpArchive)&quot;" />
+    <GetFileHash Files="$(RhwpArchive)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="RhwpArchiveHash" />
+    </GetFileHash>
+    <Error Condition="'$(RhwpArchiveHash)' != '2214C5B07408F18417E450E6E8F44A9F0A4CD917B09839F3EC3577BA19945C9C'" Text="Invalid rhwp Windows archive SHA-256." />
+  </Target>
 </Project>

@@ -165,7 +165,10 @@ public partial class MainWindow : Window
         var hint = selection switch
         {
             "gif" when paths.Any(path => Formats.Kind(path) == Family.Video) => "동영상의 처음 30초까지 GIF로 변환됩니다.",
-            "png" or "jpg" or "webp" when paths.Any(path => Formats.Kind(path) == Family.Pdf) => "PDF는 페이지마다 이미지로 저장됩니다.",
+            not null when (Formats.IsPageImage(selection) || selection == "svg") &&
+                paths.Any(path => Formats.Kind(path) is Family.Pdf or Family.Hangul or Family.Document or Family.Sheet or Family.Slides or Family.Data)
+                => "페이지마다 이미지 파일을 저장합니다.",
+            "xlsx" or "csv" or "tsv" when paths.Any(path => Formats.Kind(path) is Family.Pdf or Family.Hangul) => "문서에서 인식한 표를 내보냅니다.",
             "csv" when paths.Any(path => Formats.Kind(path) == Family.Sheet) => "스프레드시트의 첫 시트가 저장됩니다.",
             _ => null
         };
@@ -207,7 +210,7 @@ public partial class MainWindow : Window
         {
             WorkStatus.Waiting => "대기 중",
             WorkStatus.Running => $"{item.Format!.ToUpperInvariant()} 변환 중",
-            WorkStatus.Complete => item.Outputs.Length == 1 ? $"{item.Format!.ToUpperInvariant()} 저장됨" : $"{item.Outputs.Length}페이지 저장됨",
+            WorkStatus.Complete => item.Outputs.Length == 1 ? $"{item.Format!.ToUpperInvariant()} 저장됨" : $"{item.Outputs.Length}개 파일 저장됨",
             WorkStatus.Failed => "변환 실패 · 세부 정보",
             WorkStatus.Canceled => "취소됨",
             _ => View.FileSize(item.Path)

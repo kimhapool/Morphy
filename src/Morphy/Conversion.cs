@@ -8,7 +8,7 @@ using Windows.Storage.Streams;
 
 namespace Morphy;
 
-internal sealed class Conversion(Engines engines)
+internal sealed partial class Conversion(Engines engines)
 {
     public async Task<string[]> RunAsync(string input, string target, string? outputFolder, CancellationToken token)
     {
@@ -28,8 +28,17 @@ internal sealed class Conversion(Engines engines)
             string[] results = [tempOutput];
             if (format.Engine == Engine.Ffmpeg)
                 await ConvertMedia(input, tempOutput, target, token).ConfigureAwait(false);
+            else if (format.Engine is Engine.Rhwp or Engine.RhwpWithLibreOffice)
+                results = await ConvertHangul(input, staging, tempOutput, kind, target, token).ConfigureAwait(false);
             else if (format.Engine == Engine.LibreOffice)
-                results = [await ConvertOffice(input, staging, kind, target, token).ConfigureAwait(false)];
+            {
+                if (Formats.IsPageImage(target))
+                {
+                    var pdf = await ConvertOffice(input, staging, kind, "pdf", token).ConfigureAwait(false);
+                    results = await RenderPdf(pdf, staging, target, token).ConfigureAwait(false);
+                }
+                else results = [await ConvertOffice(input, staging, kind, target, token).ConfigureAwait(false)];
+            }
             else if (kind == Family.Pdf)
                 results = await RenderPdf(input, staging, target, token).ConfigureAwait(false);
             else if (kind == Family.Image)
@@ -224,6 +233,7 @@ internal sealed class Conversion(Engines engines)
             "pptx" => "pptx:Impress MS PowerPoint 2007 XML",
             "csv" => "csv:Text - txt - csv (StarCalc):44,34,76,1",
             "txt" => "txt:Text (encoded):UTF8",
+            "rtf" => "rtf:Rich Text Format",
             _ => target
         };
         // Prevent the conversion from reusing the user's active LibreOffice profile.
@@ -231,14 +241,16 @@ internal sealed class Conversion(Engines engines)
         var installed = engines.LibreOffice!;
         var console = Path.ChangeExtension(installed, ".com");
         var source = input;
-        if (Formats.Extension(input) == "tsv")
+        if (Formats.Extension(input) is "tsv" or "json")
         {
             source = Path.Combine(staging, "switch-input.csv");
             ConvertTable(input, source, "csv", token);
         }
-        await Engines.RunAsync(File.Exists(console) ? console : installed,
-            [$"-env:UserInstallation={profile}", "--headless", "--nologo", "--nodefault", "--norestore",
-             "--convert-to", filter, "--outdir", staging, source], token).ConfigureAwait(false);
+        List<string> arguments = [$"-env:UserInstallation={profile}", "--headless", "--nologo", "--nodefault", "--norestore"];
+        if (Formats.Extension(source) == "csv") arguments.Add("--infilter=Text - txt - csv (StarCalc):44,34,76,1");
+        if (Formats.Extension(source) == "html") arguments.Add("--infilter=HTML (StarWriter)");
+        arguments.AddRange(["--convert-to", filter, "--outdir", staging, source]);
+        await Engines.RunAsync(File.Exists(console) ? console : installed, arguments, token).ConfigureAwait(false);
         return Path.Combine(staging, Path.GetFileNameWithoutExtension(source) + "." + target);
     }
 

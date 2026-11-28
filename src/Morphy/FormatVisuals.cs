@@ -21,7 +21,7 @@ internal static class FormatVisuals
         Family.Image => Image,
         Family.Video => Video,
         Family.Audio => Audio,
-        Family.Pdf or Family.Document or Family.Slides => Document,
+        Family.Pdf or Family.Hangul or Family.Document or Family.Slides => Document,
         Family.Sheet or Family.Data => Sheet,
         _ => Generic
     };

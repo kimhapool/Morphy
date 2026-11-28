@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 
 namespace Morphy;
 
@@ -21,7 +22,7 @@ internal sealed class Engines
     public bool IsReady(Engine engine) => engine switch
     {
         Engine.Ffmpeg => Ffmpeg is not null,
-        Engine.LibreOffice => LibreOffice is not null,
+        Engine.LibreOffice or Engine.RhwpWithLibreOffice => LibreOffice is not null,
         _ => true
     };
 
@@ -51,14 +52,18 @@ internal sealed class Engines
         return Find("winget.exe", Path.Combine(apps, "winget.exe"));
     }
 
-    public static async Task RunAsync(string program, IEnumerable<string> arguments, CancellationToken token)
+    public static async Task RunAsync(string program, IEnumerable<string> arguments, CancellationToken token,
+        string? workingDirectory = null, Encoding? outputEncoding = null)
     {
         var start = new ProcessStartInfo(program)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardError = true,
-            RedirectStandardOutput = true
+            RedirectStandardOutput = true,
+            StandardOutputEncoding = outputEncoding,
+            StandardErrorEncoding = outputEncoding,
+            WorkingDirectory = workingDirectory ?? ""
         };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         token.ThrowIfCancellationRequested();

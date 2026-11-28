@@ -16,16 +16,19 @@ Morphy는 파일을 끌어서 형식을 바꾸는 Windows 앱입니다. [Filee](
 
 | 파일 | 출력 형식 |
 | --- | --- |
-| 이미지 | PNG, JPG, WebP, AVIF, GIF, BMP, TIFF, ICO, PDF. HEIC, PSD 등 입력 지원 |
-| PDF | PNG, JPG, WebP. 페이지마다 이미지 파일 생성 |
+| 이미지 | PNG, JPG, WebP, AVIF, GIF, BMP, TIFF, ICO, PDF, HWP, HWPX. HEIC, PSD 등 입력 지원 |
+| PDF | 페이지별 이미지, HWP, HWPX, DOCX, ODT, RTF, TXT, HTML, Markdown 및 표 추출(XLSX, CSV, TSV) |
+| 한글 HWP·HWPX | 서로 변환, PDF, 페이지별 PNG·JPG·WebP·TIFF·BMP·AVIF·GIF·SVG, DOCX·ODT·RTF·TXT·HTML·Markdown, 표 추출(XLSX, CSV, TSV) |
 | 영상 | MP4, WebM, MKV, MOV, GIF 및 오디오 추출 |
 | 오디오 | MP3, WAV, M4A, FLAC, OGG, Opus |
-| 표 데이터 | CSV, TSV, JSON |
-| Word 계열 | PDF, DOCX, ODT, RTF, TXT |
-| Excel 계열 | PDF, XLSX, ODS, CSV |
-| PowerPoint 계열 | PDF, PPTX, ODP |
+| 표 데이터 | CSV, TSV, JSON, XLSX, PDF, HWP, HWPX, 페이지별 이미지 |
+| Word 계열 | PDF, DOCX, ODT, RTF, TXT, HWP, HWPX, 페이지별 이미지 |
+| Excel 계열 | PDF, XLSX, ODS, CSV, HWP, HWPX, 페이지별 이미지 |
+| PowerPoint 계열 | PDF, PPTX, ODP, HWP, HWPX, 페이지별 이미지 |
 
-영상과 오디오는 **FFmpeg**, Office 문서는 **LibreOffice**가 필요합니다. Morphy가 설치된 엔진을 찾아 사용하며, **설정**에서도 설치할 수 있습니다. 파일 변환은 로컬에서 실행됩니다. 변환 기록과 설정은 현재 Windows 계정의 `%LOCALAPPDATA%\Kixha\Morphy`에 저장됩니다.
+한글 변환 엔진 [rhwp 0.9.1](https://github.com/edwardkim/rhwp/releases/tag/v0.9.1)은 실행 파일에 포함됩니다. HWP·HWPX 간 변환과 PDF·이미지 저장은 한컴오피스 없이 로컬에서 동작합니다. 영상·오디오에는 **FFmpeg**, Office 파일을 열거나 DOCX·ODT·RTF로 저장할 때는 **LibreOffice**가 필요합니다. 설치된 엔진을 자동으로 찾으며 **설정**에서도 설치할 수 있습니다.
+
+문서에서 추출한 표는 XLSX에서 표별 시트로, CSV·TSV에서는 표별 파일로 저장됩니다. PDF는 엔진이 인식한 표와 텍스트로 편집본을 만들며 스캔 PDF에는 OCR을 적용하지 않습니다. 원본 문서의 조판을 유지하는 용도로 PDF 또는 페이지별 이미지 출력을 사용할 수 있습니다. 변환 기록과 설정은 현재 Windows 계정의 `%LOCALAPPDATA%\Kixha\Morphy`에 저장됩니다.
 
 ## 빌드
 
@@ -35,4 +38,4 @@ Windows x64와 .NET 10 SDK가 필요합니다. 저장소 루트에서 다음 명
 dotnet publish .\src\Morphy\Morphy.csproj -c Release -o .\publish
 ```
 
-이미지 엔진과 .NET 런타임 관련 [고지문](src/Morphy/THIRD-PARTY-NOTICES.txt)은 앱의 설정에서도 열 수 있습니다.
+첫 빌드에서 rhwp Windows 배포 ZIP을 내려받고 SHA-256을 검증합니다. 압축에 포함된 rhwp 라이선스와 고지문은 첫 한글 변환 시 `%LOCALAPPDATA%\Kixha\Morphy\engines\rhwp-0.9.1`에 엔진과 함께 풀립니다. 이미지 엔진과 .NET 런타임 관련 [고지문](src/Morphy/THIRD-PARTY-NOTICES.txt)은 앱의 설정에서도 열 수 있습니다.
