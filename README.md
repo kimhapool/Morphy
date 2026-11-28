@@ -4,6 +4,8 @@ Morphy는 파일을 끌어서 형식을 바꾸는 Windows 앱입니다. [Filee](
 
 ## 사용법
 
+**[GitHub Releases에서 Windows x64 설치 파일 받기](https://github.com/kimhapool/Morphy/releases/latest)**. MSI를 실행한 뒤 시작 메뉴에서 Morphy를 엽니다.
+
 1. `Morphy.exe`를 실행합니다.
 2. 파일 탐색기나 바탕 화면에서 **Ctrl**을 누른 채 변환할 파일을 끕니다.
 3. 끌고 있는 파일 오른쪽에 나타나는 빠른 변환 패널에서 원하는 형식 위에 파일을 놓습니다. 오른쪽 공간이 부족하면 왼쪽에 열립니다. 결과는 기본적으로 원본 파일 옆에 저장됩니다.
@@ -38,6 +40,15 @@ Windows x64와 .NET 10 SDK가 필요합니다. 저장소 루트에서 다음 명
 
 ```powershell
 dotnet publish .\src\Morphy\Morphy.csproj -c Release -o .\publish
+```
+
+MSI를 만드는 경우 WiX 5.0.2를 설치하고 아래 명령을 실행합니다.
+
+```powershell
+dotnet tool install --global wix --version 5.0.2
+Push-Location .\installer
+wix build .\Morphy.wxs -arch x64 -d Version=0.1.0 -d "PublishDir=$((Resolve-Path ..\publish).Path)" -o ..\publish\Morphy-0.1.0-x64.msi
+Pop-Location
 ```
 
 첫 빌드에서 rhwp Windows 배포 ZIP을 내려받고 SHA-256을 검증합니다. 압축에 포함된 rhwp 라이선스와 고지문은 첫 한글 변환 시 `%LOCALAPPDATA%\Kixha\Morphy\engines\rhwp-0.9.1`에 엔진과 함께 풀립니다. 이미지 엔진과 .NET 런타임 관련 [고지문](src/Morphy/THIRD-PARTY-NOTICES.txt)은 앱의 설정에서도 열 수 있습니다.

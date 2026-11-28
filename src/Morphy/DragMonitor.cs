@@ -35,7 +35,7 @@ internal sealed class DragMonitor : IDisposable
     private long probeStarted;
     private long releasedAt;
 
-    public DragMonitor(Engines engines, Action<string[], string?> drop)
+    public DragMonitor(Engines engines, Action<string[], string> drop)
     {
         panel = new DropPanel(engines, (files, format) =>
         {
@@ -127,7 +127,7 @@ internal sealed class DragMonitor : IDisposable
 
 internal sealed class DropPanel : Window
 {
-    private readonly Action<string[], string?> onDrop;
+    private readonly Action<string[], string> onDrop;
     private readonly Engines engines;
     private readonly Grid surface = new() { Background = View.Brush("#02000000") };
     private readonly nint handle;
@@ -142,7 +142,7 @@ internal sealed class DropPanel : Window
 
     public bool HasFiles => files.Length > 0;
 
-    public DropPanel(Engines engines, Action<string[], string?> onDrop)
+    public DropPanel(Engines engines, Action<string[], string> onDrop)
     {
         this.engines = engines;
         this.onDrop = onDrop;
@@ -227,8 +227,8 @@ internal sealed class DropPanel : Window
         e.Handled = true;
         e.Effects = target is not null && e.AllowedEffects.HasFlag(DragDropEffects.Copy) ? DragDropEffects.Copy : DragDropEffects.None;
         Reset();
-        if (e.Effects == DragDropEffects.Copy)
-            Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => onDrop(paths, target == QuickConvertView.OpenQueue ? null : target));
+        if (e.Effects == DragDropEffects.Copy && target is not null)
+            Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => onDrop(paths, target));
     }
 
     private string? GetTarget(DragEventArgs args)

@@ -111,16 +111,8 @@ public partial class App : Application
         tray.DoubleClick += (_, _) => ShowMain();
     }
 
-    private void OnOverlayDrop(string[] files, string? target)
-    {
-        if (target is null)
-        {
-            Queue.Add(files);
-            ShowMain();
-            return;
-        }
+    private void OnOverlayDrop(string[] files, string target) =>
         Queue.StartOverlay(files, target, State.OutputFolder);
-    }
 
     private void ShowBatchResult(BatchResult result)
     {

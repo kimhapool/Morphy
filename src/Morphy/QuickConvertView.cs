@@ -10,22 +10,20 @@ namespace Morphy;
 
 internal sealed class QuickConvertView : Canvas
 {
-    public const string OpenQueue = "#queue";
     private const double Padding = 17;
-    private const double FooterWidth = 132;
-    private const double FooterHeight = 44;
-    private const double FooterGap = 9;
-    private const double HubHeight = 112;
+    private const double HubHeight = 116;
     private const double CompactTargetHeight = 46;
-    private static readonly Brush Face = View.Brush("#FDFEFF");
-    private static readonly Brush Facet = View.Brush("#EFF4FF");
+    private static readonly Brush Face = Glass("#F2FFFFFF", "#D9ECF5FF", "#D7E3EBFF");
+    private static readonly Brush Facet = Glass("#9BFFFFFF", "#30D8E6FF", "#6BD7E8FA");
+    private static readonly Brush Hub = Glass("#FAFFFFFF", "#F3F0FAFF", "#F4E6EDFF");
+    private static readonly Brush Rim = Glass("#FFFFFFFF", "#8E8BB6E7", "#FBEAF7FF");
+    private static readonly Brush Seam = Glass("#FCFFFFFF", "#B8ABC9F0", "#E5FFFFFF");
+    private static readonly Brush Selected = Glass("#FF3C63F0", "#FF2446CB", "#FF2340B9");
 
     private sealed record Target(Geometry Area, Shape Surface, Shape Glyph, TextBlock Label, Brush IconInk);
     private readonly Dictionary<string, Target> targets = [];
     private readonly TextBlock sourceLabel;
     private readonly Border sourceBadge;
-    private readonly Border queue;
-    private readonly Rect queueBounds;
     private readonly string extension;
     private string? active;
 
@@ -36,10 +34,10 @@ internal sealed class QuickConvertView : Canvas
         if (count < 3)
         {
             var choices = count == 0 ? 0 : 9 + count * (CompactTargetHeight + 5) - 5;
-            return new Size(201, Padding * 2 + HubHeight + choices + FooterGap + FooterHeight);
+            return new Size(201, Padding * 2 + HubHeight + choices);
         }
         var diameter = 2 * Radius(count);
-        return new Size(diameter + 2 * Padding, diameter + 2 * Padding + FooterGap + FooterHeight);
+        return new Size(diameter + 2 * Padding, diameter + 2 * Padding);
     }
 
     private static double Radius(int count)
@@ -84,21 +82,21 @@ internal sealed class QuickConvertView : Canvas
             }
         }
 
-        var hub = Panel(hubWidth, hubHeight, View.Resource("OrbitSurface"), hubCorner, count < 3);
+        var hub = Panel(hubWidth, hubHeight, Hub, hubCorner, count < 3);
         var hubContent = new Grid
         {
             Margin = new Thickness(10, 0, 10, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            Height = 94
+            Height = 102
         };
-        foreach (var height in new[] { 35, 27, 17, 15 })
+        foreach (var height in new[] { 32, 24, 16, 14, 16 })
             hubContent.RowDefinitions.Add(new RowDefinition { Height = new GridLength(height) });
 
         sourceBadge = named
-            ? FormatVisuals.Badge(Formats.Extension(files[0]), 34)
+            ? FormatVisuals.Badge(Formats.Extension(files[0]), 32)
             : new Border
             {
-                Width = 34, Height = 34, CornerRadius = new CornerRadius(11), Background = View.Resource("AccentSurface"),
+                Width = 32, Height = 32, CornerRadius = new CornerRadius(11), Background = View.Resource("AccentSurface"),
                 Child = FormatVisuals.Glyph("StackIcon", View.Resource("AccentInk"), 19)
             };
         sourceBadge.HorizontalAlignment = HorizontalAlignment.Center;
@@ -120,14 +118,14 @@ internal sealed class QuickConvertView : Canvas
         escape.HorizontalAlignment = HorizontalAlignment.Center;
         Grid.SetRow(escape, 3);
         hubContent.Children.Add(escape);
+        var brand = FormatVisuals.Text("Powered By Kixha", 8, FontWeights.Medium, View.Resource("Muted"));
+        brand.HorizontalAlignment = HorizontalAlignment.Center;
+        brand.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetRow(brand, 4);
+        hubContent.Children.Add(brand);
         hub.Child = hubContent;
         Place(hub, center.X - hubWidth / 2, center.Y - hubHeight / 2);
 
-        var bottom = count >= 3 ? Math.Max(center.Y + hubHeight / 2, PolygonBottom(center, radius, count, opensRight))
-            : Height - Padding - FooterHeight - FooterGap;
-        queueBounds = new Rect(center.X - FooterWidth / 2, bottom + FooterGap, FooterWidth, FooterHeight);
-        queue = CreateQueue();
-        Place(queue, queueBounds.X, queueBounds.Y);
         if (named && Formats.Kind(files[0]) == Family.Image) _ = LoadPreview(files[0]);
     }
 
@@ -140,7 +138,7 @@ internal sealed class QuickConvertView : Canvas
         var shell = Polygon(Enumerable.Range(0, count).Select(index => Polar(center, radius, start + (index - .5) * step)).ToArray());
         Children.Add(new Shape
         {
-            Data = shell, Fill = Face, Stroke = View.Resource("Line"), StrokeThickness = 1.2,
+            Data = shell, Fill = Face, Stroke = Rim, StrokeThickness = 1.6,
             StrokeLineJoin = PenLineJoin.Round, Effect = Shadow(22, 6, .24), IsHitTestVisible = false
         });
         var labelRadius = inner + (radius * Math.Cos(step / 2) - inner) * (count >= 12 ? .60 : .53);
@@ -156,12 +154,6 @@ internal sealed class QuickConvertView : Canvas
 
     private static double InnerRadius(double radius, int count) =>
         Math.Clamp(radius * Math.Cos(Math.PI / count) * .53, 60, 103);
-
-    private static double PolygonBottom(Point center, double radius, int count, bool opensRight)
-    {
-        var start = opensRight ? Math.PI : 0;
-        return Enumerable.Range(0, count).Max(index => Polar(center, radius, start + (index - .5) * 2 * Math.PI / count).Y);
-    }
 
     private static Geometry FacetGeometry(Point center, double radius, double inner, double angle, double step)
     {
@@ -207,7 +199,7 @@ internal sealed class QuickConvertView : Canvas
         {
             if (target.Area.FillContains(position)) return key;
         }
-        return queueBounds.Contains(position) ? OpenQueue : null;
+        return null;
     }
 
     public void Highlight(string? key)
@@ -216,7 +208,7 @@ internal sealed class QuickConvertView : Canvas
         SetSelected(active, false);
         active = key;
         SetSelected(active, true);
-        var showingResult = key is not null && key != OpenQueue;
+        var showingResult = key is not null;
         sourceLabel.Text = showingResult ? $"{extension} → {key!.ToUpperInvariant()}" : extension;
         sourceLabel.FontSize = showingResult ? 12.5 : 19;
         sourceLabel.Foreground = View.Resource(showingResult ? "AccentInk" : "Ink");
@@ -224,15 +216,10 @@ internal sealed class QuickConvertView : Canvas
 
     private void SetSelected(string? key, bool selected)
     {
-        if (key == OpenQueue)
+        if (key is not null && targets.TryGetValue(key, out var target))
         {
-            queue.Background = View.Resource(selected ? "AccentSurface" : "Surface");
-            queue.BorderBrush = View.Resource(selected ? "Accent" : "Line");
-        }
-        else if (key is not null && targets.TryGetValue(key, out var target))
-        {
-            target.Surface.Fill = selected ? View.Resource("ActionSurface") : Facet;
-            target.Surface.Stroke = selected ? View.Resource("Accent") : View.Resource("Line");
+            target.Surface.Fill = selected ? Selected : Facet;
+            target.Surface.Stroke = selected ? Rim : Seam;
             target.Label.Foreground = View.Resource(selected ? "OnAccent" : "Ink");
             target.Glyph.Stroke = selected ? View.Resource("OnAccent") : target.IconInk;
         }
@@ -244,7 +231,7 @@ internal sealed class QuickConvertView : Canvas
         var tone = FormatVisuals.For(format.Key);
         var path = new Shape
         {
-            Data = area, Fill = Facet, Stroke = View.Resource("Line"), StrokeThickness = 1,
+            Data = area, Fill = Facet, Stroke = Seam, StrokeThickness = 1.1,
             StrokeLineJoin = PenLineJoin.Round, ToolTip = format.Name
         };
         var glyph = FormatVisuals.Glyph(tone.Glyph, tone.Ink, 17, 1.5);
@@ -293,32 +280,19 @@ internal sealed class QuickConvertView : Canvas
         }
     }
 
-    private Border CreateQueue()
+    private static Brush Glass(string top, string mid, string bottom)
     {
-        var panel = Panel(FooterWidth, FooterHeight, View.Resource("Surface"), 14, shadow: true);
-        var content = new Grid { Margin = new Thickness(12, 4, 10, 4) };
-        content.ColumnDefinitions.Add(new ColumnDefinition());
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
-        content.RowDefinitions.Add(new RowDefinition());
-        content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(12) });
-        var label = FormatVisuals.Text("작업 목록", 11.5, FontWeights.SemiBold, View.Resource("Ink"));
-        label.VerticalAlignment = VerticalAlignment.Center;
-        var arrow = FormatVisuals.Glyph("ArrowIcon", View.Resource("AccentInk"), 12);
-        Grid.SetColumn(arrow, 1);
-        var byline = FormatVisuals.Text("Powered By Kixha", 8.5, FontWeights.Medium, View.Resource("Muted"));
-        Grid.SetColumnSpan(byline, 2);
-        Grid.SetRow(byline, 1);
-        content.Children.Add(label);
-        content.Children.Add(arrow);
-        content.Children.Add(byline);
-        panel.Child = content;
-        AutomationProperties.SetName(panel, "작업 목록으로");
-        return panel;
+        var brush = new LinearGradientBrush { StartPoint = new Point(0.14, 0), EndPoint = new Point(0.88, 1) };
+        brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(top), 0));
+        brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(mid), .52));
+        brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(bottom), 1));
+        brush.Freeze();
+        return brush;
     }
 
     private static Border Panel(double width, double height, Brush background, double corners, bool shadow) => new()
     {
-        Width = width, Height = height, Background = background, BorderBrush = View.Resource("Line"),
+        Width = width, Height = height, Background = background, BorderBrush = Rim,
         BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(corners),
         Effect = shadow ? Shadow(14, 4, .19) : null
     };

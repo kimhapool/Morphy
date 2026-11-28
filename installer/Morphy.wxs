@@ -1,0 +1,30 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Morphy" Manufacturer="Kixha" Version="$(var.Version)"
+           UpgradeCode="D9577DB0-369A-45EF-8D6B-EBE6945BCB94" Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Morphy is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="MorphyIcon" SourceFile="..\src\Morphy\Switch.ico" />
+    <Property Id="ARPPRODUCTICON" Value="MorphyIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/kimhapool/Morphy" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Morphy">
+          <Component Id="MorphyApp" Guid="285CE461-D9AE-4613-9EA8-5100A19482B8">
+            <File Id="MorphyExe" Source="$(var.PublishDir)\Morphy.exe" />
+            <RegistryValue Root="HKCU" Key="Software\Kixha\Morphy\Installer" Name="Installed" Value="1" Type="integer" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="MorphyShortcut" Guid="C9505514-2634-46EC-B759-EABC3EBC0745">
+        <Shortcut Id="LaunchMorphy" Name="Morphy" Target="[#MorphyExe]" WorkingDirectory="INSTALLFOLDER" Icon="MorphyIcon" />
+        <RegistryValue Root="HKCU" Key="Software\Kixha\Morphy\Installer" Name="Shortcut" Value="1" Type="integer" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <Feature Id="MorphyFeature" Title="Morphy" Level="1">
+      <ComponentRef Id="MorphyApp" />
+      <ComponentRef Id="MorphyShortcut" />
+    </Feature>
+  </Package>
+</Wix>
