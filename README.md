@@ -56,7 +56,7 @@ MSI를 만드는 경우 WiX 5.0.2를 설치하고 아래 명령을 실행합니�
 ```powershell
 dotnet tool install --global wix --version 5.0.2
 Push-Location .\installer
-wix build .\Morphy.wxs -arch x64 -d Version=0.1.2 -d "PublishDir=$((Resolve-Path ..\publish).Path)" -o ..\publish\Morphy-0.1.2-x64.msi
+wix build .\Morphy.wxs -arch x64 -d Version=0.1.3 -d "PublishDir=$((Resolve-Path ..\publish).Path)" -o ..\publish\Morphy-0.1.3-x64.msi
 Pop-Location
 ```
 

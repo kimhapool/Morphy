@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
 
@@ -18,8 +19,17 @@ internal sealed class TextShelf : IDisposable
     private static readonly Brush Ink = View.Brush("#F2F2F2");
     private static readonly Brush Dim = View.Brush("#A0A0A0");
     private static readonly Brush Island = IslandSurface();
+    private static readonly Brush DropHitBrush = View.Brush("#02000000");
     private readonly Window target;
     private readonly Window shelf;
+    private readonly CapsuleMotion targetMotion;
+    private readonly CapsuleMotion shelfMotion;
+    private readonly Border targetHitArea = new()
+    {
+        CornerRadius = new CornerRadius(22.5),
+        Margin = new Thickness(5, 2, 5, 10),
+        Background = DropHitBrush
+    };
     private readonly Grid targetGlyphs;
     private readonly Grid shelfContent = new();
     private readonly List<string> saved;
@@ -45,7 +55,12 @@ internal sealed class TextShelf : IDisposable
         targetGlyphs.Children.Add(CenteredGlyph("PlusIcon", Dim));
         targetGlyphs.Children.Add(CenteredGlyph("CheckIcon", Ink));
         targetGlyphs.Children[1].Visibility = Visibility.Collapsed;
-        target.Content = Frame(targetGlyphs);
+        var targetFrame = Frame(targetGlyphs);
+        var targetLayers = new Grid();
+        targetLayers.Children.Add(targetHitArea);
+        targetLayers.Children.Add(targetFrame);
+        target.Content = targetLayers;
+        targetMotion = new CapsuleMotion(target, targetFrame, interactive: false);
         target.AllowDrop = true;
         target.PreviewDragEnter += PreviewTarget;
         target.PreviewDragOver += PreviewTarget;
@@ -53,12 +68,14 @@ internal sealed class TextShelf : IDisposable
         target.PreviewDragLeave += (_, _) => SetTargetState(false);
 
         shelf = CreateWindow("Morphy 텍스트 보관함", true);
-        shelf.Content = Frame(shelfContent);
+        var shelfFrame = Frame(shelfContent);
+        shelf.Content = shelfFrame;
+        shelfMotion = new CapsuleMotion(shelf, shelfFrame, interactive: true);
         shelf.PreviewKeyDown += (_, e) =>
         {
             switch (e.Key)
             {
-                case Key.Escape: shelf.Hide(); break;
+                case Key.Escape: shelfMotion.Close(); break;
                 case Key.Left: Navigate(-1); break;
                 case Key.Right: Navigate(1); break;
                 default: return;
@@ -91,7 +108,7 @@ internal sealed class TextShelf : IDisposable
         else
         {
             timer.Stop();
-            target.Hide();
+            targetMotion.Close(immediate: true);
             if (shortcutRegistered) UnregisterHotKey(hotkeySource.Handle, HotkeyId);
             shortcutRegistered = false;
         }
@@ -101,11 +118,11 @@ internal sealed class TextShelf : IDisposable
     public void Toggle()
     {
         if (stopped || outgoingDrag) return;
-        if (shelf.IsVisible) { shelf.Hide(); return; }
+        if (shelfMotion.IsOpen) { shelfMotion.Close(); return; }
         if (!NativeDrag.GetCursorPos(out var cursor)) return;
         var area = NativeDrag.WorkArea(cursor, out var scale);
-        target.Hide();
-        PlaceAtTop(shelf, area, scale, 7);
+        targetMotion.Close(immediate: true);
+        shelfMotion.Open(area, scale);
         shelf.Activate();
     }
 
@@ -128,7 +145,7 @@ internal sealed class TextShelf : IDisposable
             pressed = false;
             // OLE may dispatch the final Drop immediately after the button is released.
             var now = Environment.TickCount64;
-            if (target.IsVisible && now >= confirmationUntil && now - releasedAt >= 150) target.Hide();
+            if (targetMotion.IsOpen && now >= confirmationUntil && now - releasedAt >= 150) HideTarget();
             return;
         }
         if (!NativeDrag.GetCursorPos(out var cursor)) return;
@@ -151,16 +168,23 @@ internal sealed class TextShelf : IDisposable
             || Math.Abs(cursor.Y - origin.Y) >= NativeDrag.DragThreshold;
         if (candidate && moved && nearTop && NativeDrag.KeyDown(0x11))
         {
-            if (!target.IsVisible)
+            if (!targetMotion.IsOpen)
             {
                 SetTargetState(false);
-                PlaceAtTop(target, area, scale, 7);
+                targetHitArea.Background = DropHitBrush;
+                targetMotion.Open(area, scale);
             }
         }
-        else if (target.IsVisible)
+        else if (targetMotion.IsOpen)
         {
-            target.Hide();
+            HideTarget();
         }
+    }
+
+    private void HideTarget()
+    {
+        targetHitArea.Background = Brushes.Transparent;
+        targetMotion.Close();
     }
 
     private static Window CreateWindow(string title, bool activate) => new()
@@ -171,15 +195,89 @@ internal sealed class TextShelf : IDisposable
         Topmost = true, ShowInTaskbar = false, ShowActivated = activate, UseLayoutRounding = true
     };
 
-    private static void PlaceAtTop(Window window, NativeDrag.Rect area, double scale, int margin)
+    private static void PlaceAtTop(Window window, NativeDrag.Rect area, double scale)
     {
         var width = (int)Math.Round(window.Width * scale);
         var height = (int)Math.Round(window.Height * scale);
         var x = area.Left + (area.Right - area.Left - width) / 2;
-        var y = area.Top + (int)Math.Round(margin * scale);
+        var y = area.Top + (int)Math.Round(7 * scale);
         var handle = new WindowInteropHelper(window).EnsureHandle();
         NativeDrag.Place(handle, x, y, width, height);
-        window.Show();
+    }
+
+    private sealed class CapsuleMotion(Window window, Border visual, bool interactive)
+    {
+        private const double Travel = 30;
+        private readonly TranslateTransform offset = new();
+        private int revision;
+
+        public bool IsOpen { get; private set; }
+
+        public void Open(NativeDrag.Rect area, double scale)
+        {
+            IsOpen = true;
+            visual.IsHitTestVisible = interactive;
+            if (!window.IsVisible)
+            {
+                visual.RenderTransform = offset;
+                SetRestingState(-Travel, 0);
+                PlaceAtTop(window, area, scale);
+                window.Show();
+            }
+            else PlaceAtTop(window, area, scale);
+            Move(0, 1, 185);
+        }
+
+        public void Close(bool immediate = false)
+        {
+            if (!IsOpen && !immediate) return;
+            IsOpen = false;
+            visual.IsHitTestVisible = false;
+            if (immediate || !SystemParameters.ClientAreaAnimation)
+            {
+                revision++;
+                SetRestingState(-Travel, 0);
+                if (window.IsVisible) window.Hide();
+                return;
+            }
+            Move(-Travel, 0, 145);
+        }
+
+        private void Move(double endY, double endOpacity, int milliseconds)
+        {
+            var version = ++revision;
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                SetRestingState(endY, endOpacity);
+                return;
+            }
+            var positionAnimation = SlideBetween(offset.Y, endY, milliseconds);
+            positionAnimation.Completed += (_, _) =>
+            {
+                if (version != revision) return;
+                SetRestingState(endY, endOpacity);
+                if (!IsOpen) window.Hide();
+            };
+            visual.BeginAnimation(UIElement.OpacityProperty, SlideBetween(visual.Opacity, endOpacity, milliseconds));
+            offset.BeginAnimation(TranslateTransform.YProperty, positionAnimation);
+        }
+
+        private void SetRestingState(double y, double opacity)
+        {
+            offset.BeginAnimation(TranslateTransform.YProperty, null);
+            visual.BeginAnimation(UIElement.OpacityProperty, null);
+            offset.Y = y;
+            visual.Opacity = opacity;
+        }
+
+        private static DoubleAnimationUsingKeyFrames SlideBetween(double from, double to, int milliseconds)
+        {
+            var result = new DoubleAnimationUsingKeyFrames();
+            result.KeyFrames.Add(new LinearDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+            result.KeyFrames.Add(new SplineDoubleKeyFrame(to, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(milliseconds)),
+                new KeySpline(.23, 1, .32, 1)));
+            return result;
+        }
     }
 
     private static Border Frame(UIElement content) => new()
@@ -207,7 +305,7 @@ internal sealed class TextShelf : IDisposable
         e.Handled = true;
         try
         {
-            e.Effects = e.AllowedEffects.HasFlag(DragDropEffects.Copy) && HasText(e.Data)
+            e.Effects = targetMotion.IsOpen && e.AllowedEffects.HasFlag(DragDropEffects.Copy) && HasText(e.Data)
                 ? DragDropEffects.Copy : DragDropEffects.None;
         }
         catch (Exception error) when (error is COMException or InvalidOperationException) { e.Effects = DragDropEffects.None; }
