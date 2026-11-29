@@ -12,8 +12,6 @@ using System.Windows.Threading;
 
 namespace Morphy;
 
-internal enum ShelfShortcut { CtrlW, CtrlAltW, Off }
-
 internal sealed class TextShelf : IDisposable
 {
     private const int HotkeyId = 0x4D57;
@@ -42,13 +40,17 @@ internal sealed class TextShelf : IDisposable
     private NativeDrag.Point origin;
     private bool pressed;
     private bool candidate;
-    private bool shortcutRegistered;
+    private int registeredHotkey;
+    private ShelfBinding activeBinding;
     private bool outgoingDrag;
     private bool stopped;
     private long releasedAt;
     private long confirmationUntil;
     private int selected;
     private bool storeUnreadable;
+    private const int MaxItemLength = 100_000;
+    private const int MaxItems = 100;
+    private const int MaxStoredCharacters = 1_000_000;
 
     public TextShelf(string folder)
     {
@@ -77,6 +79,12 @@ internal sealed class TextShelf : IDisposable
         shelfMotion = new CapsuleMotion(shelf, shelfFrame, interactive: true);
         shelf.PreviewKeyDown += (_, e) =>
         {
+            if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                FindText();
+                e.Handled = true;
+                return;
+            }
             switch (e.Key)
             {
                 case Key.Escape: shelfMotion.Close(); break;
@@ -99,25 +107,38 @@ internal sealed class TextShelf : IDisposable
         Redraw();
     }
 
-    public bool SetEnabled(bool enabled, ShelfShortcut shortcut = ShelfShortcut.Off)
+    public bool SetEnabled(bool enabled, ShelfBinding binding = default)
     {
         if (stopped) return false;
-        if (shortcutRegistered) UnregisterHotKey(hotkeySource.Handle, HotkeyId);
-        shortcutRegistered = false;
-        if (enabled)
+        if (!enabled)
         {
-            var flags = shortcut == ShelfShortcut.CtrlAltW ? 0x4003u : 0x4002u;
-            if (shortcut != ShelfShortcut.Off) shortcutRegistered = RegisterHotKey(hotkeySource.Handle, HotkeyId, flags, 0x57);
+            timer.Stop();
+            targetMotion.Close(immediate: true);
+            return ChangeHotkey(ShelfBinding.Disabled);
+        }
+        if (!timer.IsEnabled)
+        {
             pressed = NativeDrag.KeyDown(0x01);
             candidate = false;
             timer.Start();
         }
-        else
+        return ChangeHotkey(binding);
+    }
+
+    private bool ChangeHotkey(ShelfBinding binding)
+    {
+        if (!binding.IsValid) return false;
+        if (activeBinding == binding) return true;
+        var next = 0;
+        if (!binding.IsDisabled)
         {
-            timer.Stop();
-            targetMotion.Close(immediate: true);
+            next = registeredHotkey == HotkeyId ? HotkeyId + 1 : HotkeyId;
+            if (!RegisterHotKey(hotkeySource.Handle, next, binding.Modifiers | 0x4000, binding.Key)) return false;
         }
-        return shortcutRegistered;
+        if (registeredHotkey != 0) UnregisterHotKey(hotkeySource.Handle, registeredHotkey);
+        registeredHotkey = next;
+        activeBinding = binding;
+        return true;
     }
 
     public bool Clear()
@@ -141,7 +162,7 @@ internal sealed class TextShelf : IDisposable
 
     private nint HandleMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
-        if (message == 0x0312 && wParam == HotkeyId)
+        if (message == 0x0312 && registeredHotkey != 0 && wParam == registeredHotkey)
         {
             shelf.Dispatcher.BeginInvoke(Toggle);
             handled = true;
@@ -177,6 +198,12 @@ internal sealed class TextShelf : IDisposable
             }
         }
         pressed = true;
+        if (NativeDrag.KeyDown(0x1B))
+        {
+            candidate = false;
+            if (targetMotion.IsOpen) HideTarget();
+            return;
+        }
         var moved = Math.Abs(cursor.X - origin.X) >= NativeDrag.DragThreshold
             || Math.Abs(cursor.Y - origin.Y) >= NativeDrag.DragThreshold;
         if (candidate && moved && nearTop && NativeDrag.KeyDown(0x11))
@@ -318,7 +345,8 @@ internal sealed class TextShelf : IDisposable
         e.Handled = true;
         try
         {
-            e.Effects = targetMotion.IsOpen && e.AllowedEffects.HasFlag(DragDropEffects.Copy) && HasText(e.Data)
+            e.Effects = targetMotion.IsOpen && e.KeyStates.HasFlag(DragDropKeyStates.ControlKey) &&
+                e.AllowedEffects.HasFlag(DragDropEffects.Copy) && HasText(e.Data)
                 ? DragDropEffects.Copy : DragDropEffects.None;
         }
         catch (Exception error) when (error is COMException or InvalidOperationException) { e.Effects = DragDropEffects.None; }
@@ -341,8 +369,14 @@ internal sealed class TextShelf : IDisposable
         {
             var text = e.Data.GetData(DataFormats.UnicodeText) as string ?? e.Data.GetData(DataFormats.Text) as string;
             if (string.IsNullOrEmpty(text)) { e.Effects = DragDropEffects.None; return; }
-            var updated = saved.Where(item => item != text).Prepend(text).ToArray();
-            if (!Save(updated)) { e.Effects = DragDropEffects.None; return; }
+            if (text.Length > MaxItemLength || !Add(text))
+            {
+                e.Effects = DragDropEffects.None;
+                var message = text.Length > MaxItemLength ? "텍스트는 10만 자까지 보관할 수 있습니다."
+                    : "보관함에 저장하지 못했습니다. 저장 공간과 Windows 계정을 확인하세요.";
+                shelf.Dispatcher.BeginInvoke(() => SaveFailed?.Invoke(message));
+                return;
+            }
             candidate = false;
             confirmationUntil = Environment.TickCount64 + 450;
             targetGlyphs.Children[0].Visibility = Visibility.Collapsed;
@@ -350,6 +384,25 @@ internal sealed class TextShelf : IDisposable
             shelf.Dispatcher.BeginInvoke(() => { selected = 0; Redraw(); });
         }
         catch (Exception error) when (error is COMException or InvalidOperationException) { e.Effects = DragDropEffects.None; }
+    }
+
+    public event Action<string>? SaveFailed;
+
+    private bool Add(string text)
+    {
+        var length = text.Length;
+        var updated = new List<string> { text };
+        foreach (var item in saved.Where(item => item != text))
+        {
+            if (updated.Count == MaxItems || length + item.Length > MaxStoredCharacters)
+            {
+                // Keep existing data until the user explicitly deletes an item.
+                return false;
+            }
+            length += item.Length;
+            updated.Add(item);
+        }
+        return Save(updated.ToArray());
     }
 
     private static System.Windows.Shapes.Path CenteredGlyph(string key, Brush brush)
@@ -401,10 +454,42 @@ internal sealed class TextShelf : IDisposable
             if (Save(saved.Where(value => value != text).ToArray())) Redraw();
         };
         item.ContextMenu = new ContextMenu();
+        var copy = new MenuItem { Header = "복사" };
+        copy.Click += (_, _) =>
+        {
+            try { Clipboard.SetText(text); }
+            catch (ExternalException) { SaveFailed?.Invoke("클립보드를 사용할 수 없습니다."); }
+        };
+        var export = new MenuItem { Header = "TXT로 저장…" };
+        export.Click += (_, _) =>
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                FileName = "Morphy", DefaultExt = ".txt", Filter = "텍스트 파일|*.txt", AddExtension = true
+            };
+            if (dialog.ShowDialog(shelf) != true) return;
+            try { File.WriteAllText(dialog.FileName, text); }
+            catch (Exception error) when (StorageError(error)) { SaveFailed?.Invoke("텍스트 파일을 저장하지 못했습니다."); }
+        };
+        var find = new MenuItem { Header = "보관함 검색…", InputGestureText = "Ctrl+F" };
+        find.Click += (_, _) => FindText();
+        item.ContextMenu.Items.Add(copy);
+        item.ContextMenu.Items.Add(export);
+        item.ContextMenu.Items.Add(find);
+        item.ContextMenu.Items.Add(new Separator());
         item.ContextMenu.Items.Add(remove);
         WireDrag(item, text);
         dock.Children.Add(item);
         shelfContent.Children.Add(dock);
+    }
+
+    private void FindText()
+    {
+        if (saved.Count == 0 || !shelf.IsVisible) return;
+        var window = new ShelfSearchWindow(shelf, saved.ToArray());
+        if (window.ShowDialog() != true || window.SelectedText is not { } text) return;
+        selected = saved.IndexOf(text);
+        Redraw();
     }
 
     private void AddArrow(DockPanel panel, Dock dock, string path, string name, int step, bool enabled)

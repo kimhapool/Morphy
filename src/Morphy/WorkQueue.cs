@@ -8,20 +8,24 @@ internal sealed class WorkItem(string path)
     public WorkStatus Status { get; set; }
     public string? Format { get; set; }
     public string? Error { get; set; }
+    public string? Warning { get; set; }
     public string? OutputFolder { get; set; }
+    public bool AllSheets { get; set; }
     public string[] Outputs { get; set; } = [];
     public bool CanConvert => Status is WorkStatus.Ready or WorkStatus.Failed or WorkStatus.Canceled;
     public bool IsActive => Status is WorkStatus.Waiting or WorkStatus.Running;
 }
 
-internal sealed record BatchResult(string Format, int Completed, int Failed, int Canceled, bool FromOverlay);
+internal sealed record BatchResult(string Format, int Completed, int Failed, int Canceled, bool HasWarnings, bool FromOverlay);
 
 internal sealed class WorkQueue(Store store, Engines engines)
 {
-    private sealed record Batch(WorkItem[] Items, string Target, string? OutputFolder, bool FromOverlay);
+    private sealed record Batch(WorkItem[] Items, string Target, string? OutputFolder, bool AllSheets, bool FromOverlay);
     private readonly Queue<Batch> pending = new();
     private readonly Conversion conversion = new(engines);
     private CancellationTokenSource? cancellation;
+    private CancellationTokenSource? itemCancellation;
+    private WorkItem? currentItem;
     private bool draining;
     public List<WorkItem> Items { get; } = [];
     public event Action? Changed;
@@ -69,7 +73,7 @@ internal sealed class WorkQueue(Store store, Engines engines)
     {
         var items = Items.Where(item => item.CanConvert).ToArray();
         if (items.Length == 0) return;
-        Enqueue(new Batch(items, format, outputFolder, false));
+        Enqueue(new Batch(items, format, outputFolder, store.AllSheets, false));
     }
 
     public void StartOverlay(string[] paths, string target, string? outputFolder)
@@ -82,13 +86,13 @@ internal sealed class WorkQueue(Store store, Engines engines)
             Items.RemoveAll(other => !other.IsActive && string.Equals(item.Path, other.Path, StringComparison.OrdinalIgnoreCase));
             Items.Add(item);
         }
-        Enqueue(new Batch(newItems, target, outputFolder, true));
+        Enqueue(new Batch(newItems, target, outputFolder, store.AllSheets, true));
     }
 
     public void Retry(WorkItem item)
     {
         if (IsCanceling || !Items.Contains(item) || item.Status != WorkStatus.Failed || item.Format is null) return;
-        Enqueue(new Batch([item], item.Format, item.OutputFolder, false));
+        Enqueue(new Batch([item], item.Format, item.OutputFolder, item.AllSheets, false));
     }
 
     private static string[] Normalize(IEnumerable<string> paths) =>
@@ -101,7 +105,9 @@ internal sealed class WorkQueue(Store store, Engines engines)
             item.Status = WorkStatus.Waiting;
             item.Format = batch.Target;
             item.OutputFolder = batch.OutputFolder;
+            item.AllSheets = batch.AllSheets;
             item.Error = null;
+            item.Warning = null;
             item.Outputs = [];
         }
         Message = null;
@@ -123,6 +129,17 @@ internal sealed class WorkQueue(Store store, Engines engines)
         Changed?.Invoke();
     }
 
+    public void Cancel(WorkItem item)
+    {
+        if (item.Status == WorkStatus.Waiting)
+        {
+            item.Status = WorkStatus.Canceled;
+            Processed++;
+        }
+        else if (item == currentItem) itemCancellation?.Cancel();
+        Changed?.Invoke();
+    }
+
     private async Task Drain(CancellationTokenSource source)
     {
         var token = source.Token;
@@ -132,13 +149,21 @@ internal sealed class WorkQueue(Store store, Engines engines)
             {
                 foreach (var item in batch.Items)
                 {
+                    if (item.Status == WorkStatus.Canceled) continue;
+                    using var itemSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    currentItem = item;
+                    itemCancellation = itemSource;
                     try
                     {
-                        token.ThrowIfCancellationRequested();
+                        itemSource.Token.ThrowIfCancellationRequested();
                         item.Status = WorkStatus.Running;
                         Changed?.Invoke();
+                        string? warning = null;
                         item.Outputs = await Task.Run(() =>
-                            conversion.RunAsync(item.Path, batch.Target, batch.OutputFolder, token), token);
+                            conversion.RunWithOptionsAsync(item.Path, batch.Target, batch.OutputFolder, batch.AllSheets,
+                                itemSource.Token, message => warning = message),
+                            itemSource.Token);
+                        item.Warning = warning;
                         item.Status = WorkStatus.Complete;
                         store.Remember(new HistoryItem(item.Path, batch.Target, item.Outputs, DateTimeOffset.Now));
                     }
@@ -146,8 +171,9 @@ internal sealed class WorkQueue(Store store, Engines engines)
                     catch (Exception error)
                     {
                         item.Status = WorkStatus.Failed;
-                        item.Error = error.Message;
+                        item.Error = DescribeFailure(error);
                     }
+                    finally { currentItem = null; itemCancellation = null; }
                     Processed++;
                     Changed?.Invoke();
                 }
@@ -157,7 +183,8 @@ internal sealed class WorkQueue(Store store, Engines engines)
                 Message = failed > 0 || canceled > 0
                     ? $"완료 {completed}개 · 실패 {failed}개 · 취소 {canceled}개"
                     : $"{completed}개 파일 변환 완료";
-                BatchFinished?.Invoke(new BatchResult(batch.Target, completed, failed, canceled, batch.FromOverlay));
+                var hasWarnings = batch.Items.Any(item => item.Status == WorkStatus.Complete && item.Warning is not null);
+                BatchFinished?.Invoke(new BatchResult(batch.Target, completed, failed, canceled, hasWarnings, batch.FromOverlay));
             }
         }
         finally
@@ -170,4 +197,17 @@ internal sealed class WorkQueue(Store store, Engines engines)
             Changed?.Invoke();
         }
     }
+
+    private static string DescribeFailure(Exception error) => error switch
+    {
+        FileNotFoundException => "원본 파일을 찾을 수 없습니다. 파일을 옮겼다면 새 위치에서 다시 추가하세요.",
+        UnauthorizedAccessException => "파일에 접근할 수 없습니다. 원본과 저장 폴더의 권한을 확인하세요.",
+        InvalidDataException or System.Xml.XmlException or System.Text.Json.JsonException =>
+            "파일의 내용이 형식에 맞지 않습니다. 원본을 열 수 있는지 확인하세요.\n" + error.Message,
+        IOException when (error.HResult & 0xffff) is 39 or 112 =>
+            "저장 공간이 부족합니다. 공간을 확보한 뒤 다시 시도하세요.",
+        IOException when (error.HResult & 0xffff) is 32 or 33 =>
+            "다른 프로그램이 파일을 사용 중입니다. 파일을 닫은 뒤 다시 시도하세요.",
+        _ => error.Message
+    };
 }

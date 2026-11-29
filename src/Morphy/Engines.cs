@@ -3,6 +3,8 @@ using System.Text;
 
 namespace Morphy;
 
+internal sealed class EngineProcessException(string message) : IOException(message);
+
 internal sealed class Engines
 {
     public string? Ffmpeg { get; private set; }
@@ -62,7 +64,7 @@ internal sealed class Engines
     }
 
     public static async Task RunAsync(string program, IEnumerable<string> arguments, CancellationToken token,
-        string? workingDirectory = null, Encoding? outputEncoding = null)
+        string? workingDirectory = null, Encoding? outputEncoding = null, TimeSpan? maximumDuration = null)
     {
         var start = new ProcessStartInfo(program)
         {
@@ -79,9 +81,13 @@ internal sealed class Engines
         using var process = Process.Start(start) ?? throw new IOException("변환 엔진을 시작할 수 없습니다.");
         var errors = ReadTailAsync(process.StandardError);
         var output = ReadTailAsync(process.StandardOutput);
+        using var deadline = maximumDuration.HasValue ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
+        if (maximumDuration.HasValue) deadline!.CancelAfter(maximumDuration.Value);
+        var waitToken = deadline?.Token ?? token;
         try
         {
-            await process.WaitForExitAsync(token).ConfigureAwait(false);
+            await process.WaitForExitAsync(waitToken).ConfigureAwait(false);
+            await Task.WhenAll(errors, output).WaitAsync(waitToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -91,12 +97,14 @@ internal sealed class Engines
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             try { await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) { }
+            if (!token.IsCancellationRequested)
+                throw new IOException("문서 변환 엔진의 응답 시간이 초과되었습니다.");
             throw;
         }
         var error = await errors.ConfigureAwait(false);
         var text = await output.ConfigureAwait(false);
         if (process.ExitCode != 0)
-            throw new IOException(string.IsNullOrWhiteSpace(error)
+            throw new EngineProcessException(string.IsNullOrWhiteSpace(error)
                 ? string.IsNullOrWhiteSpace(text) ? $"변환 엔진 오류 ({process.ExitCode})." : text
                 : error);
     }

@@ -12,7 +12,7 @@
     <ApplicationIcon>Switch.ico</ApplicationIcon>
     <AssemblyName>Morphy</AssemblyName>
     <Product>Morphy</Product>
-    <Version>0.1.3.2</Version>
+    <Version>0.1.4</Version>
     <RhwpArchive Condition="'$(RhwpArchive)' == ''">$(MSBuildProjectDirectory)\obj\engines\rhwp-v0.9.1-windows-x86_64.zip</RhwpArchive>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
@@ -23,6 +23,7 @@
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Morphy.Smoke" />
     <PackageReference Include="Magick.NET-Q8-x64" Version="15.0.0" />
     <PackageReference Include="ExcelDataReader" Version="3.9.0" />
     <PackageReference Include="ExcelNumberFormat" Version="1.1.0" />

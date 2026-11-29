@@ -32,10 +32,14 @@ public partial class MainWindow : Window
     internal void UpdateGesture()
     {
         var enabled = Application.State.GestureEnabled;
+        FileGestureKey.Text = Application.State.FileGestureAlt ? "Ctrl+Alt" : "Ctrl";
+        FileGestureHint.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         GestureDot.Fill = View.Resource(enabled ? "Accent" : "Muted");
-        GestureText.Text = enabled ? "Ctrl 드래그 켜짐" : "Ctrl 드래그 꺼짐";
+        GestureText.Text = enabled ? Application.State.FileGestureAlt ? "Ctrl+Alt 드래그 켜짐" : "Ctrl 드래그 켜짐" : "파일 드래그 꺼짐";
         GestureText.Foreground = View.Resource(enabled ? "AccentInk" : "Muted");
     }
+
+    internal void UpdateSheetHint() => UpdateFormatSummary(PendingPaths());
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -109,7 +113,9 @@ public partial class MainWindow : Window
         var paths = PendingPaths();
         var ready = Formats.Common(paths, Application.Engines);
         var all = Formats.Common(paths, Application.Engines, onlyReady: false);
-        var needed = all.Where(format => !Application.Engines.IsReady(format.Engine))
+        var commonKeys = all.Select(format => format.Key).ToHashSet();
+        var needed = paths.SelectMany(Formats.For)
+            .Where(format => commonKeys.Contains(format.Key) && !Application.Engines.IsReady(format.Engine))
             .Select(format => Engines.DisplayName(format.Engine)).Distinct().ToArray();
         var signature = string.Join('|', ready.Select(format => format.Key));
         if (signature != formatsInView)
@@ -171,6 +177,11 @@ public partial class MainWindow : Window
                 paths.Any(path => Formats.Kind(path) is Family.Pdf or Family.Hangul or Family.Document or Family.Sheet or Family.Slides or Family.Data)
                 => "페이지마다 이미지 파일을 저장합니다.",
             "xlsx" or "csv" or "tsv" when paths.Any(path => Formats.Kind(path) is Family.Pdf or Family.Hangul) => "문서에서 인식한 표를 내보냅니다.",
+            "hwp" or "hwpx" when paths.Any(path => Formats.Kind(path) is Family.Sheet or Family.Data)
+                => "표를 편집 가능한 형태로 옮깁니다. 일부 표는 페이지 모양으로 저장될 수 있습니다.",
+            "csv" or "tsv" when paths.All(path => Formats.Extension(path) is "xls" or "xlsx")
+                => Application.State.AllSheets ? "모든 시트를 파일별로 저장합니다. 수식은 저장된 결과를 사용합니다."
+                    : "첫 시트를 저장합니다. 수식은 저장된 결과를 사용합니다.",
             "csv" when paths.Any(path => Formats.Kind(path) == Family.Sheet) => "스프레드시트의 첫 시트가 저장됩니다.",
             _ => null
         };
@@ -233,7 +244,9 @@ public partial class MainWindow : Window
         {
             text.Children.Add(new TextBlock
             {
-                Text = status, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis,
+                Text = item.Warning is not null ? status + " · 페이지 모양 유지" : status,
+                ToolTip = item.Warning,
+                FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis,
                 Foreground = View.Resource(item.Status == WorkStatus.Complete ? "AccentInk" : "Muted"), Margin = new Thickness(0, 2, 0, 0)
             });
         }
@@ -245,7 +258,13 @@ public partial class MainWindow : Window
             Grid.SetColumn(reveal, 2);
             grid.Children.Add(reveal);
         }
-        if (!item.IsActive)
+        if (item.IsActive)
+        {
+            var cancel = View.IconButton("CloseIcon", Path.GetFileName(item.Path) + " 변환 취소", () => Queue.Cancel(item));
+            Grid.SetColumn(cancel, 3);
+            grid.Children.Add(cancel);
+        }
+        else
         {
             var remove = View.IconButton("CloseIcon", Path.GetFileName(item.Path) + " 제거", () => Queue.Remove(item));
             Grid.SetColumn(remove, 3);

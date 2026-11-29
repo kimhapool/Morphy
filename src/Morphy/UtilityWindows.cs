@@ -69,9 +69,14 @@ internal sealed class SettingsWindow : UtilityWindow
     private void Render()
     {
         body.Children.Clear();
-        AddSetting("Ctrl 드래그", app.State.GestureEnabled ? "켜짐" : "꺼짐", () =>
+        AddSetting("파일 변환 제스처", app.State.GestureEnabled ? "켜짐" : "꺼짐", () =>
         {
             app.ToggleGesture();
+            Render();
+        });
+        AddSetting("파일 드래그 키", app.State.FileGestureAlt ? "Ctrl+Alt" : "Ctrl", () =>
+        {
+            app.SetFileGestureAlt(!app.State.FileGestureAlt);
             Render();
         });
         var startup = App.RunsOnLogin();
@@ -84,21 +89,19 @@ internal sealed class SettingsWindow : UtilityWindow
             }
             Render();
         });
-        AddEngine("FFmpeg", "동영상 · 오디오", Engine.Ffmpeg, "Gyan.FFmpeg", "https://ffmpeg.org/download.html");
-        AddOfficeEngine();
-        var shortcut = CreateRow("보관함 단축키", app.State.TextShelfEnabled && !app.ShelfShortcutRegistered &&
-            app.State.TextShelfShortcut != ShelfShortcut.Off ? "등록 실패 · 다른 단축키를 선택하세요" : null);
-        var choices = Enum.GetValues<ShelfShortcut>();
-        var keys = new ComboBox { ItemsSource = choices.Select(App.ShortcutLabel), SelectedIndex = Array.IndexOf(choices, app.State.TextShelfShortcut),
-            MinWidth = 104, VerticalAlignment = VerticalAlignment.Center };
-        System.Windows.Automation.AutomationProperties.SetName(keys, "보관함 단축키");
-        keys.SelectionChanged += (_, _) =>
+        AddSetting("엑셀 시트 내보내기", app.State.AllSheets ? "모든 시트" : "첫 시트", () =>
         {
-            if (keys.SelectedIndex < 0) return;
-            app.SetShelfShortcut(choices[keys.SelectedIndex]);
-            Dispatcher.BeginInvoke(Render);
-        };
-        AddRight(shortcut, keys);
+            app.State.AllSheets = !app.State.AllSheets;
+            app.State.Save();
+            (app.MainWindow as MainWindow)?.UpdateSheetHint();
+            Render();
+        });
+        AddSetting("텍스트 보관 제스처", app.State.TextShelfEnabled ? "켜짐" : "꺼짐", () =>
+        {
+            app.ToggleTextShelf();
+            Render();
+        });
+        AddShortcut();
         AddRight(CreateRow("보관함", "현재 Windows 계정으로 암호화"),
             View.Button("전체 삭제", () =>
             {
@@ -106,6 +109,8 @@ internal sealed class SettingsWindow : UtilityWindow
                     MessageBoxImage.Question) == MessageBoxResult.Yes && !app.ClearTextShelf())
                     View.ShowMessage("보관함 파일을 갱신하지 못했습니다.", "삭제 실패", this);
             }, "Quiet"));
+        AddEngine("FFmpeg", "동영상 · 오디오", Engine.Ffmpeg, "Gyan.FFmpeg", "https://ffmpeg.org/download.html");
+        AddOfficeEngine();
         var licenses = View.Button("오픈소스 라이선스", ShowLicenses, "Quiet");
         licenses.HorizontalAlignment = HorizontalAlignment.Left;
         licenses.FontSize = 12;
@@ -118,6 +123,77 @@ internal sealed class SettingsWindow : UtilityWindow
                 Text = installationMessage, TextWrapping = TextWrapping.Wrap, Foreground = View.Resource("Muted"),
                 FontSize = 12, Margin = new Thickness(0, 2, 0, 0), ToolTip = installationMessage
             });
+        }
+    }
+
+    private void AddShortcut()
+    {
+        var binding = app.State.ShelfBinding;
+        var hasConflict = app.State.TextShelfEnabled && !app.ShelfShortcutRegistered && !binding.IsDisabled;
+        var row = CreateRow("보관함 단축키", null);
+        var labels = (StackPanel)row.Children[0];
+        var status = new TextBlock { FontSize = 11, Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap };
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(status, System.Windows.Automation.AutomationLiveSetting.Polite);
+        labels.Children.Add(status);
+        var capture = false;
+        var keys = View.Button(binding.Label, () =>
+        {
+            capture = true;
+            SetStatus("Ctrl 또는 Alt와 문자·숫자·F1–F11을 누르세요", false);
+        });
+        System.Windows.Automation.AutomationProperties.SetName(keys, "보관함 단축키 변경 " + binding.Label);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        actions.Children.Add(keys);
+        if (!binding.IsDisabled)
+            actions.Children.Add(View.Button("끄기", () => Apply(ShelfBinding.Disabled), "Quiet"));
+        AddRight(row, actions);
+        SetStatus(hasConflict ? "이 단축키를 등록할 수 없습니다." : "", hasConflict);
+
+        keys.LostKeyboardFocus += (_, _) =>
+        {
+            if (!capture) return;
+            capture = false;
+            SetStatus(hasConflict ? "이 단축키를 등록할 수 없습니다." : "", hasConflict);
+        };
+        keys.PreviewKeyDown += (_, e) =>
+        {
+            if (!capture) return;
+            var key = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+            if (key is System.Windows.Input.Key.Tab) return;
+            e.Handled = true;
+            switch (key)
+            {
+                case System.Windows.Input.Key.Escape:
+                    capture = false;
+                    SetStatus(hasConflict ? "이 단축키를 등록할 수 없습니다." : "", hasConflict);
+                    return;
+                case System.Windows.Input.Key.LeftCtrl or System.Windows.Input.Key.RightCtrl
+                    or System.Windows.Input.Key.LeftAlt or System.Windows.Input.Key.RightAlt
+                    or System.Windows.Input.Key.LeftShift or System.Windows.Input.Key.RightShift:
+                    return;
+            }
+            var replacement = ShelfBinding.FromKey(key, System.Windows.Input.Keyboard.Modifiers);
+            if (!replacement.IsValid || replacement.IsDisabled)
+                SetStatus("Ctrl 또는 Alt가 포함된 조합을 선택하세요.", true);
+            else Apply(replacement);
+        };
+
+        void Apply(ShelfBinding replacement)
+        {
+            if (!app.SetShelfShortcut(replacement))
+            {
+                SetStatus($"{replacement.Label}를 등록할 수 없습니다. 다른 조합을 선택하세요.", true);
+                return;
+            }
+            capture = false;
+            Render();
+        }
+
+        void SetStatus(string message, bool error)
+        {
+            status.Text = message;
+            status.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            status.Foreground = View.Resource(error ? "ErrorInk" : "Muted");
         }
     }
 

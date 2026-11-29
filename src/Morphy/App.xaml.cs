@@ -49,11 +49,12 @@ public partial class App : Application
         Queue.BatchFinished += ShowBatchResult;
         main = new MainWindow();
         MainWindow = main;
-        monitor = new DragMonitor(Engines, OnOverlayDrop) { Enabled = State.GestureEnabled };
+        monitor = new DragMonitor(Engines, OnOverlayDrop) { RequireAlt = State.FileGestureAlt, Enabled = State.GestureEnabled };
         contextConverter = new DropPanel(Engines, OnOverlayDrop, clickable: true);
         shellRequests = new ShellRequests(path => Dispatcher.BeginInvoke(() => OpenContextConverter(path)));
         _ = shellRequests.Listen();
         textShelf = new TextShelf(Store.Folder);
+        textShelf.SaveFailed += message => Notify("텍스트 보관함", message, Forms.ToolTipIcon.Warning);
         SetTray();
         ApplyShelfSetting();
         activationRegistration = ThreadPool.RegisterWaitForSingleObject(activation,
@@ -78,28 +79,34 @@ public partial class App : Application
         ApplyShelfSetting();
     }
 
-    internal void SetShelfShortcut(ShelfShortcut shortcut)
+    internal bool SetShelfShortcut(ShelfBinding binding)
     {
-        State.TextShelfShortcut = shortcut;
+        if (!binding.IsValid || textShelf?.SetEnabled(State.TextShelfEnabled, binding) != true) return false;
+        State.ShelfBinding = binding;
+        ShelfShortcutRegistered = State.TextShelfEnabled && !binding.IsDisabled;
+        State.Save();
+        return true;
+    }
+
+    internal void SetFileGestureAlt(bool useAlt)
+    {
+        State.FileGestureAlt = useAlt;
+        if (monitor is not null) monitor.RequireAlt = useAlt;
+        main?.UpdateGesture();
         State.Save();
         ApplyShelfSetting();
     }
 
     internal bool ClearTextShelf() => textShelf?.Clear() == true;
 
-    internal static string ShortcutLabel(ShelfShortcut shortcut) => shortcut switch
-    {
-        ShelfShortcut.CtrlAltW => "Ctrl+Alt+W",
-        ShelfShortcut.Off => "사용 안 함",
-        _ => "Ctrl+W"
-    };
-
     private void ApplyShelfSetting()
     {
-        ShelfShortcutRegistered = textShelf?.SetEnabled(State.TextShelfEnabled, State.TextShelfShortcut) == true;
+        var binding = State.ShelfBinding;
+        var applied = textShelf?.SetEnabled(State.TextShelfEnabled, binding) == true;
+        ShelfShortcutRegistered = applied && State.TextShelfEnabled && !binding.IsDisabled;
         if (trayShelf is not null) trayShelf.Checked = State.TextShelfEnabled;
-        if (State.TextShelfEnabled && State.TextShelfShortcut != ShelfShortcut.Off && !ShelfShortcutRegistered)
-            Notify("텍스트 보관함", $"{ShortcutLabel(State.TextShelfShortcut)}를 등록할 수 없습니다. 설정에서 다른 키를 선택하세요.", Forms.ToolTipIcon.Warning);
+        if (State.TextShelfEnabled && !binding.IsDisabled && !ShelfShortcutRegistered)
+            Notify("텍스트 보관함", $"{binding.Label}를 등록할 수 없습니다. 설정에서 다른 키를 선택하세요.", Forms.ToolTipIcon.Warning);
     }
 
     internal void ShowMain()
@@ -153,7 +160,7 @@ public partial class App : Application
         using var icon = new System.Drawing.Icon(stream, 32, 32);
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Morphy 열기", null, (_, _) => ShowMain());
-        trayGesture = new Forms.ToolStripMenuItem("Ctrl 드래그", null, (_, _) => ToggleGesture()) { Checked = State.GestureEnabled };
+        trayGesture = new Forms.ToolStripMenuItem("파일 변환 제스처", null, (_, _) => ToggleGesture()) { Checked = State.GestureEnabled };
         menu.Items.Add(trayGesture);
         menu.Items.Add("텍스트 보관함 열기", null, (_, _) => textShelf?.Toggle());
         trayShelf = new Forms.ToolStripMenuItem("텍스트 보관 제스처", null, (_, _) => ToggleTextShelf());
@@ -174,7 +181,8 @@ public partial class App : Application
             ? $"완료 {result.Completed}개 · 실패 {result.Failed}개"
             : result.Canceled > 0 ? $"완료 {result.Completed}개 · 취소 {result.Canceled}개"
             : $"{result.Completed}개 파일을 {result.Format.ToUpperInvariant()} 형식으로 변환했습니다.";
-        Notify("Morphy", message, result.Failed > 0 ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
+        if (result.HasWarnings) message += "\n일부 결과는 표의 셀을 개별 편집하기 어려울 수 있습니다.";
+        Notify("Morphy", message, result.Failed > 0 || result.HasWarnings ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
     }
 
     private void Notify(string title, string message, Forms.ToolTipIcon icon)
@@ -235,15 +243,29 @@ internal sealed class Store
     private sealed class Saved
     {
         public bool GestureEnabled { get; set; } = true;
+        public bool FileGestureAlt { get; set; }
+        public bool AllSheets { get; set; }
         public bool TextShelfEnabled { get; set; } = true;
         public ShelfShortcut TextShelfShortcut { get; set; }
+        public ShelfBinding? CustomShelfBinding { get; set; }
         public string? OutputFolder { get; set; }
         public List<HistoryItem> History { get; set; } = [];
     }
     private Saved saved = new();
     public bool GestureEnabled { get => saved.GestureEnabled; set => saved.GestureEnabled = value; }
+    public bool FileGestureAlt { get => saved.FileGestureAlt; set => saved.FileGestureAlt = value; }
+    public bool AllSheets { get => saved.AllSheets; set => saved.AllSheets = value; }
     public bool TextShelfEnabled { get => saved.TextShelfEnabled; set => saved.TextShelfEnabled = value; }
-    public ShelfShortcut TextShelfShortcut { get => saved.TextShelfShortcut; set => saved.TextShelfShortcut = value; }
+    public ShelfBinding ShelfBinding
+    {
+        get => saved.CustomShelfBinding is { IsValid: true } binding ? binding : saved.TextShelfShortcut switch
+        {
+            ShelfShortcut.CtrlAltW => ShelfBinding.Alternate,
+            ShelfShortcut.Off => ShelfBinding.Disabled,
+            _ => ShelfBinding.Default
+        };
+        set => saved.CustomShelfBinding = value;
+    }
     public string? OutputFolder { get => saved.OutputFolder; set => saved.OutputFolder = value; }
     public List<HistoryItem> History => saved.History;
 

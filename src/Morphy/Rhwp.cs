@@ -13,7 +13,7 @@ internal static class Rhwp
     public static async Task RunAsync(string staging, string[] arguments, CancellationToken token)
     {
         var path = await InstallAsync(token).ConfigureAwait(false);
-        await Engines.RunAsync(path, arguments, token, staging, Encoding.UTF8).ConfigureAwait(false);
+        await Engines.RunAsync(path, arguments, token, staging, Encoding.UTF8, TimeSpan.FromMinutes(8)).ConfigureAwait(false);
     }
 
     private static async Task<string> InstallAsync(CancellationToken token)

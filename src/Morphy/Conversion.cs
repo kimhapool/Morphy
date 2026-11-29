@@ -10,7 +10,23 @@ namespace Morphy;
 
 internal sealed partial class Conversion(Engines engines)
 {
-    public async Task<string[]> RunAsync(string input, string target, string? outputFolder, CancellationToken token)
+    private static readonly Lazy<bool> ImageLimits = new(() =>
+    {
+        const ulong MiB = 1024 * 1024;
+        ResourceLimits.Width = 32_768;
+        ResourceLimits.Height = 32_768;
+        ResourceLimits.ListLength = 501;
+        ResourceLimits.Memory = 256 * MiB;
+        ResourceLimits.Disk = 1_024 * MiB;
+        ResourceLimits.Thread = (ulong)Math.Clamp(Environment.ProcessorCount, 1, 4);
+        return true;
+    });
+
+    public Task<string[]> RunAsync(string input, string target, string? outputFolder, CancellationToken token) =>
+        RunWithOptionsAsync(input, target, outputFolder, false, token);
+
+    public async Task<string[]> RunWithOptionsAsync(string input, string target, string? outputFolder, bool allSheets,
+        CancellationToken token, Action<string>? reportWarning = null)
     {
         var format = Formats.For(input).FirstOrDefault(choice => choice.Key == target)
             ?? throw new InvalidOperationException("이 파일에 사용할 수 없는 변환 형식입니다.");
@@ -28,8 +44,9 @@ internal sealed partial class Conversion(Engines engines)
             string[] results = [tempOutput];
             if (format.Engine == Engine.OfficeText)
             {
-                try { ConvertOfficeText(input, tempOutput, target, token); }
-                catch (OfficeTextLimitException) when (engines.LibreOffice is not null)
+                try { results = ConvertOfficeText(input, tempOutput, target, allSheets, token); }
+                catch (OfficeTextLimitException) when (engines.LibreOffice is not null && target is "csv" or "txt" &&
+                    !(allSheets && target == "csv"))
                 {
                     results = [await ConvertOffice(input, staging, kind, target, token).ConfigureAwait(false)];
                 }
@@ -37,7 +54,7 @@ internal sealed partial class Conversion(Engines engines)
             else if (format.Engine == Engine.Ffmpeg)
                 await ConvertMedia(input, tempOutput, target, token).ConfigureAwait(false);
             else if (format.Engine is Engine.Rhwp or Engine.RhwpWithLibreOffice)
-                results = await ConvertHangul(input, staging, tempOutput, kind, target, token).ConfigureAwait(false);
+                results = await ConvertHangul(input, staging, tempOutput, kind, target, token, reportWarning).ConfigureAwait(false);
             else if (format.Engine == Engine.LibreOffice)
             {
                 if (Formats.IsPageImage(target))
@@ -51,16 +68,25 @@ internal sealed partial class Conversion(Engines engines)
                 results = await RenderPdf(input, staging, target, token).ConfigureAwait(false);
             else if (kind == Family.Image)
                 ConvertImage(input, tempOutput, target, token);
+            else if (kind == Family.Data && target == "xlsx")
+            {
+                var csv = Path.Combine(staging, "table.csv");
+                ConvertTable(input, csv, "csv", token);
+                TableWorkbook.Write(tempOutput, [csv], token);
+            }
             else
                 ConvertTable(input, tempOutput, target, token);
 
             var stem = Path.GetFileNameWithoutExtension(input);
             if (results.Length == 0) throw new IOException("변환 엔진에서 결과 파일을 생성하지 못했습니다.");
+            foreach (var result in results)
+            {
+                token.ThrowIfCancellationRequested();
+                ValidateOutput(result, target);
+            }
             for (var index = 0; index < results.Length; index++)
             {
                 token.ThrowIfCancellationRequested();
-                if (!File.Exists(results[index]) || new FileInfo(results[index]).Length == 0)
-                    throw new IOException("변환 엔진에서 결과 파일을 생성하지 못했습니다.");
                 var name = results.Length == 1 ? stem : $"{stem} - {index + 1:000}";
                 committed.Add(MoveUnique(results[index], folder, name, target));
             }
@@ -112,6 +138,7 @@ internal sealed partial class Conversion(Engines engines)
 
     private static void ConvertImage(string input, string output, string target, CancellationToken token)
     {
+        _ = ImageLimits.Value;
         var extension = Formats.Canonical(Formats.Extension(input));
         var animated = (extension is "gif" or "webp") && (target is "gif" or "webp");
         var multiPageTiff = extension == "tiff" && target == "pdf";
@@ -184,6 +211,7 @@ internal sealed partial class Conversion(Engines engines)
             }
             else
             {
+                _ = ImageLimits.Value;
                 using var image = new MagickImage(data, MagickFormat.Png);
                 PrepareImage(image, target);
                 image.Write(path, ImageFormat(target));
@@ -258,7 +286,8 @@ internal sealed partial class Conversion(Engines engines)
         if (Formats.Extension(source) == "csv") arguments.Add("--infilter=Text - txt - csv (StarCalc):44,34,76,1");
         if (Formats.Extension(source) == "html") arguments.Add("--infilter=HTML (StarWriter)");
         arguments.AddRange(["--convert-to", filter, "--outdir", staging, source]);
-        await Engines.RunAsync(File.Exists(console) ? console : installed, arguments, token).ConfigureAwait(false);
+        await Engines.RunAsync(File.Exists(console) ? console : installed, arguments, token,
+            maximumDuration: TimeSpan.FromMinutes(8)).ConfigureAwait(false);
         return Path.Combine(staging, Path.GetFileNameWithoutExtension(source) + "." + target);
     }
 

@@ -15,7 +15,7 @@ internal sealed partial class Conversion
     private const long WorkbookCellLimit = 10_000_000;
     private sealed class OfficeTextLimitException(string message) : IOException(message);
 
-    private static void ConvertOfficeText(string input, string output, string target, CancellationToken token)
+    private static string[] ConvertOfficeText(string input, string output, string target, bool allSheets, CancellationToken token)
     {
         using var source = File.OpenRead(input);
         if (source.Length > OfficeInputLimit) throw new OfficeTextLimitException("내장 Office 텍스트 변환은 원본 파일이 64 MiB 이하여야 사용할 수 있습니다.");
@@ -30,28 +30,43 @@ internal sealed partial class Conversion
             if (target == "txt")
             {
                 ExtractDocxText(zip, output, token);
-                return;
+                return [output];
             }
         }
 
         source.Position = 0;
-        ExportWorkbookCsv(source, output, token);
+        return ExportWorkbookSheets(source, output, target, allSheets, token);
     }
 
-    private static void ExportWorkbookCsv(Stream source, string output, CancellationToken token)
+    private static string[] ExportWorkbookSheets(Stream source, string output, string target, bool allSheets, CancellationToken token)
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         using var book = ExcelReaderFactory.CreateReader(source);
-        if ((long)book.RowCount * book.FieldCount > WorkbookCellLimit)
-            throw new OfficeTextLimitException("첫 시트의 셀 수가 내장 CSV 변환 한도를 초과했습니다.");
-
+        if (allSheets && book.ResultsCount > 500)
+            throw new OfficeTextLimitException("최대 500개 시트까지 내보낼 수 있습니다.");
         var formats = new Dictionary<string, NumberFormat>(StringComparer.Ordinal);
-        using var writer = new StreamWriter(output, false, new UTF8Encoding(true));
-        while (book.Read())
+        var results = new List<string>();
+        var separator = target == "tsv" ? '\t' : ',';
+        long cells = 0;
+        do
         {
             token.ThrowIfCancellationRequested();
-            WriteRow(writer, Enumerable.Range(0, book.FieldCount).Select(ReadCell), ',');
-        }
+            cells += (long)book.RowCount * book.FieldCount;
+            if (cells > WorkbookCellLimit)
+                throw new OfficeTextLimitException("내보낼 시트의 총 셀 수가 내장 변환 한도를 초과했습니다.");
+            var path = results.Count == 0 ? output : Path.Combine(Path.GetDirectoryName(output)!, $"sheet-{results.Count + 1:000}.{target}");
+            using var stream = File.Create(path);
+            // An empty sheet still has a valid UTF-8 BOM and keeps its position in the workbook.
+            stream.Write(Encoding.UTF8.GetPreamble());
+            using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+            while (book.Read())
+            {
+                token.ThrowIfCancellationRequested();
+                WriteRow(writer, Enumerable.Range(0, book.FieldCount).Select(ReadCell), separator);
+            }
+            results.Add(path);
+        } while (allSheets && book.NextResult());
+        return results.ToArray();
 
         string ReadCell(int column)
         {

@@ -79,7 +79,7 @@ internal static class Formats
     private static readonly Format[] Data =
     [
         new("csv", "쉼표로 구분된 표"), new("tsv", "탭으로 구분된 표"), new("json", "JSON 개체 배열"),
-        Document[0], new("xlsx", "Excel 통합 문서", Engine.LibreOffice), ..OfficeHangul, ..OfficePageImages
+        Document[0], new("xlsx", "Excel 통합 문서"), ..OfficeHangul, ..OfficePageImages
     ];
 
     public static string Extension(string path) => Path.GetExtension(path).ToLowerInvariant().TrimStart('.');
@@ -117,9 +117,11 @@ internal static class Formats
             Family.Document => Document, Family.Sheet => Sheet, Family.Slides => Slides,
             Family.Data => Data, _ => []
         };
+        if (extension is "xls" or "xlsx")
+            choices = [..choices, new("tsv", "탭으로 구분된 시트", Engine.OfficeText)];
         return choices.Where(format => format.Key != extension).Select(format => (extension, format.Key) switch
         {
-            ("xls" or "xlsx", "csv") => format with { Engine = Engine.OfficeText },
+            ("xls" or "xlsx", "csv") => format with { Engine = Engine.OfficeText, Name = "쉼표로 구분된 시트" },
             ("docx", "txt") => format with { Engine = Engine.OfficeText },
             _ => format
         }).ToArray();

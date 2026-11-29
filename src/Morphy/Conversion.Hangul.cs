@@ -9,7 +9,7 @@ internal sealed partial class Conversion
     private static readonly Regex TrailingNumber = new(@"(\d+)$", RegexOptions.CultureInvariant);
 
     private async Task<string[]> ConvertHangul(string input, string staging, string output, Family kind,
-        string target, CancellationToken token)
+        string target, CancellationToken token, Action<string>? reportWarning)
     {
         if (target is "hwp" or "hwpx")
         {
@@ -25,7 +25,19 @@ internal sealed partial class Conversion
                 }
                 else if (kind != Family.Pdf)
                     pdf = await ConvertOffice(input, staging, kind, "pdf", token).ConfigureAwait(false);
-                await ImportPdf(pdf, output, staging, token, editable: kind is Family.Sheet or Family.Data).ConfigureAwait(false);
+                var editable = kind is Family.Sheet or Family.Data;
+                try
+                {
+                    await ImportPdf(pdf, output, staging, token, editable).ConfigureAwait(false);
+                }
+                catch (EngineProcessException) when (editable)
+                {
+                    // A spreadsheet page can contain graphics or rows the editable importer cannot reconstruct.
+                    // Its PDF still provides a faithful layout, so recover with the non-editable route.
+                    File.Delete(output);
+                    await ImportPdf(pdf, output, staging, token, editable: false).ConfigureAwait(false);
+                    reportWarning?.Invoke("페이지 모양을 유지해 저장했습니다. 표의 셀을 개별 편집하기 어려울 수 있습니다.");
+                }
             }
             return [output];
         }

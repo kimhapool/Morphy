@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -41,10 +42,13 @@ internal sealed class DragMonitor : IDisposable
         {
             dismissed = true;
             drop(files, format);
-        });
+        }, dragAllowed: () => !dismissed && ModifierHeld);
         timer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
         timer.Tick += (_, _) => Poll();
     }
+
+    public bool RequireAlt { get; set; }
+    private bool ModifierHeld => NativeDrag.KeyDown(0x11) && (!RequireAlt || NativeDrag.KeyDown(0x12));
 
     public bool Enabled
     {
@@ -99,13 +103,14 @@ internal sealed class DragMonitor : IDisposable
             dismissed = true;
             return;
         }
-        if (panel.HasFiles) return;
-        if (!NativeDrag.KeyDown(0x11))
+        if (!ModifierHeld)
         {
+            if (panel.HasFiles) dismissed = true;
             if (panel.IsVisible) panel.Reset();
             probeStarted = 0;
             return;
         }
+        if (panel.HasFiles) return;
         var threshold = Math.Max(10, NativeDrag.DragThreshold);
         if (Math.Abs(cursor.X - origin.X) < threshold && Math.Abs(cursor.Y - origin.Y) < threshold) return;
         if (probeStarted == 0) probeStarted = now;
@@ -129,6 +134,7 @@ internal sealed class DropPanel : Window
 {
     private readonly Action<string[], string> onDrop;
     private readonly Engines engines;
+    private readonly Func<bool>? dragAllowed;
     private readonly Grid surface = new() { Background = View.Brush("#02000000") };
     private readonly nint handle;
     private QuickConvertView? view;
@@ -139,13 +145,16 @@ internal sealed class DropPanel : Window
     private NativeDrag.Point lastProbe;
     private bool moved;
     private int stateVersion;
+    private Format[] targets = [];
+    private int keyboardIndex = -1;
 
     public bool HasFiles => files.Length > 0;
 
-    public DropPanel(Engines engines, Action<string[], string> onDrop, bool clickable = false)
+    public DropPanel(Engines engines, Action<string[], string> onDrop, bool clickable = false, Func<bool>? dragAllowed = null)
     {
         this.engines = engines;
         this.onDrop = onDrop;
+        this.dragAllowed = dragAllowed;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
@@ -168,24 +177,63 @@ internal sealed class DropPanel : Window
         {
             Title = "Morphy 파일 변환";
             Deactivated += (_, _) => Reset();
-            PreviewKeyDown += (_, e) =>
-            {
-                if (e.Key == System.Windows.Input.Key.Escape) Reset();
-            };
+            PreviewKeyDown += HandleContextKey;
             MouseMove += (_, e) =>
             {
-                if (view is { } current) current.Highlight(current.TargetAt(e.GetPosition(current)));
+                if (view is not { } current) return;
+                var key = current.TargetAt(e.GetPosition(current));
+                keyboardIndex = Array.FindIndex(targets, target => target.Key == key);
+                current.Highlight(key);
             };
-            MouseLeave += (_, _) => view?.Highlight(null);
+            MouseLeave += (_, _) =>
+            {
+                keyboardIndex = -1;
+                view?.Highlight(null);
+            };
             PreviewMouseLeftButtonUp += (_, e) =>
             {
                 if (view is null || view.TargetAt(e.GetPosition(view)) is not { } format) return;
-                var paths = files;
-                Reset();
-                onDrop(paths, format);
+                ConvertSelected(format);
             };
         }
         else HwndSource.FromHwnd(handle)?.AddHook(NoActivate);
+    }
+
+    private void HandleContextKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            Reset();
+            e.Handled = true;
+            return;
+        }
+        if (targets.Length == 0) return;
+        var step = e.Key switch
+        {
+            Key.Right or Key.Down => 1,
+            Key.Left or Key.Up => -1,
+            Key.Tab => Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1,
+            _ => 0
+        };
+        if (step != 0)
+        {
+            keyboardIndex = keyboardIndex < 0 ? (step > 0 ? 0 : targets.Length - 1)
+                : (keyboardIndex + step + targets.Length) % targets.Length;
+            view?.Highlight(targets[keyboardIndex].Key);
+            e.Handled = true;
+        }
+        else if ((e.Key is Key.Enter or Key.Space) && keyboardIndex >= 0)
+        {
+            ConvertSelected(targets[keyboardIndex].Key);
+            e.Handled = true;
+        }
+    }
+
+    private void ConvertSelected(string format)
+    {
+        var paths = files;
+        Reset();
+        onDrop(paths, format);
     }
 
     public void SelectFile(string path)
@@ -198,6 +246,7 @@ internal sealed class DropPanel : Window
         if (!HasFiles) return;
         Show();
         Activate();
+        Focus();
     }
 
     private static nint NoActivate(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
@@ -228,6 +277,8 @@ internal sealed class DropPanel : Window
         if (IsVisible) Hide();
         surface.Children.Clear();
         files = [];
+        targets = [];
+        keyboardIndex = -1;
         view = null;
         moved = false;
     }
@@ -236,6 +287,7 @@ internal sealed class DropPanel : Window
     {
         e.Effects = DragDropEffects.None;
         e.Handled = true;
+        if (!CanAcceptDrag(e)) return;
         if (!HasFiles)
         {
             var paths = DropFiles.Get(e.Data);
@@ -255,7 +307,7 @@ internal sealed class DropPanel : Window
 
     private void Accept(object sender, DragEventArgs e)
     {
-        var target = GetTarget(e);
+        var target = CanAcceptDrag(e) ? GetTarget(e) : null;
         var paths = files;
         e.Handled = true;
         e.Effects = target is not null && e.AllowedEffects.HasFlag(DragDropEffects.Copy) ? DragDropEffects.Copy : DragDropEffects.None;
@@ -263,6 +315,10 @@ internal sealed class DropPanel : Window
         if (e.Effects == DragDropEffects.Copy && target is not null)
             Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => onDrop(paths, target));
     }
+
+    private bool CanAcceptDrag(DragEventArgs args) =>
+        args.KeyStates.HasFlag(DragDropKeyStates.ControlKey) && (dragAllowed?.Invoke() ?? true)
+        && !NativeDrag.KeyDown(0x1B);
 
     private string? GetTarget(DragEventArgs args)
     {
@@ -279,6 +335,7 @@ internal sealed class DropPanel : Window
     private void Present()
     {
         var formats = Formats.Common(files, engines);
+        targets = formats;
         var engineMissing = formats.Length == 0 && Formats.Common(files, engines, onlyReady: false).Length > 0;
         var area = NativeDrag.WorkArea(anchor, out var displayScale);
         var naturalSize = QuickConvertView.NaturalSize(formats.Length);

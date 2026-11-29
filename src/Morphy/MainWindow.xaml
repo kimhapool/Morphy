@@ -115,9 +115,9 @@
          </Canvas>
         </Viewbox>
         <TextBlock Text="파일을 끌어다 놓으세요" HorizontalAlignment="Center" Margin="0,6,0,0" FontSize="18" FontWeight="SemiBold"/>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,9,0,0">
+        <StackPanel x:Name="FileGestureHint" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,9,0,0">
          <Border BorderBrush="{StaticResource Line}" Background="White" BorderThickness="1" CornerRadius="6" Padding="7,1" VerticalAlignment="Center">
-          <TextBlock Text="Ctrl" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AccentInk}"/>
+          <TextBlock x:Name="FileGestureKey" Text="Ctrl" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AccentInk}"/>
          </Border>
          <TextBlock Text="을 누른 채 끌면 빠른 변환" Margin="7,0,0,0" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center"/>
         </StackPanel>
