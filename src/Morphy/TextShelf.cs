@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
-using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -14,24 +13,15 @@ namespace Morphy;
 internal sealed class TextShelf : IDisposable
 {
     private const int HotkeyId = 0x4D57;
-    private static readonly Brush Ink = View.Brush("#F2F5FB");
-    private static readonly Brush Dim = View.Brush("#A9B4C7");
-    private static readonly Brush Sky = View.Brush("#90BAFF");
-    private static readonly Brush Rim = View.Brush("#404955");
-    private static readonly Brush CardRim = View.Brush("#354359");
+    private const double CapsuleWidth = 276;
+    private const double CapsuleHeight = 57;
+    private static readonly Brush Ink = View.Brush("#F2F2F2");
+    private static readonly Brush Dim = View.Brush("#A0A0A0");
     private static readonly Brush Island = IslandSurface();
     private readonly Window target;
     private readonly Window shelf;
-    private readonly StackPanel entries = new() { Orientation = Orientation.Horizontal };
-    private readonly TextBlock targetLabel;
-    private readonly Border targetFrame;
-    private readonly TextBlock count = new() { Foreground = Dim, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-    private readonly ScrollViewer scroll = new()
-    {
-        HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
-        VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
-    };
-    private StackPanel? navigation;
+    private readonly Grid targetGlyphs;
+    private readonly Grid shelfContent = new();
     private readonly List<string> saved;
     private readonly string storePath;
     private readonly DispatcherTimer timer;
@@ -44,37 +34,42 @@ internal sealed class TextShelf : IDisposable
     private bool stopped;
     private long releasedAt;
     private long confirmationUntil;
+    private int selected;
 
     public TextShelf(string folder)
     {
         storePath = Path.Combine(folder, "text-shelf.json");
         saved = Read();
-        target = CreateWindow("Morphy 텍스트 저장", 276, 57, false);
-        targetLabel = new TextBlock
-        {
-            Text = "여기에 놓아 텍스트 보관",
-            Foreground = Ink, FontSize = 13,
-            FontWeight = FontWeights.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        var targetContent = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        var glyph = FormatVisuals.Glyph("PlusIcon", Sky, 15);
-        glyph.Margin = new Thickness(0, 0, 8, 0);
-        targetContent.Children.Add(glyph);
-        targetContent.Children.Add(targetLabel);
-        targetFrame = Frame(targetContent, 22, new Thickness(5, 2, 5, 10));
-        target.Content = targetFrame;
+        target = CreateWindow("Morphy 텍스트 저장", false);
+        targetGlyphs = new Grid { Background = Brushes.Transparent };
+        targetGlyphs.Children.Add(CenteredGlyph("PlusIcon", Dim));
+        targetGlyphs.Children.Add(CenteredGlyph("CheckIcon", Ink));
+        targetGlyphs.Children[1].Visibility = Visibility.Collapsed;
+        target.Content = Frame(targetGlyphs);
         target.AllowDrop = true;
         target.PreviewDragEnter += PreviewTarget;
         target.PreviewDragOver += PreviewTarget;
         target.PreviewDrop += SaveDrop;
         target.PreviewDragLeave += (_, _) => SetTargetState(false);
 
-        shelf = CreateWindow("Morphy 텍스트 보관함", 516, 132, true);
-        shelf.Content = Frame(BuildShelf(), 35, new Thickness(6, 2, 6, 11));
+        shelf = CreateWindow("Morphy 텍스트 보관함", true);
+        shelf.Content = Frame(shelfContent);
         shelf.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape) { shelf.Hide(); e.Handled = true; }
+            switch (e.Key)
+            {
+                case Key.Escape: shelf.Hide(); break;
+                case Key.Left: Navigate(-1); break;
+                case Key.Right: Navigate(1); break;
+                default: return;
+            }
+            e.Handled = true;
+        };
+        shelf.PreviewMouseWheel += (_, e) =>
+        {
+            if (saved.Count < 2 || e.Delta == 0) return;
+            Navigate(-Math.Sign(e.Delta));
+            e.Handled = true;
         };
         hotkeySource = HwndSource.FromHwnd(new WindowInteropHelper(shelf).EnsureHandle())!;
         hotkeySource.AddHook(HandleMessage);
@@ -109,7 +104,7 @@ internal sealed class TextShelf : IDisposable
         if (shelf.IsVisible) { shelf.Hide(); return; }
         if (!NativeDrag.GetCursorPos(out var cursor)) return;
         var area = NativeDrag.WorkArea(cursor, out var scale);
-        shelf.Width = saved.Count switch { 0 or 1 => 340, 2 => 386, _ => 516 };
+        target.Hide();
         PlaceAtTop(shelf, area, scale, 7);
         shelf.Activate();
     }
@@ -168,9 +163,9 @@ internal sealed class TextShelf : IDisposable
         }
     }
 
-    private static Window CreateWindow(string title, double width, double height, bool activate) => new()
+    private static Window CreateWindow(string title, bool activate) => new()
     {
-        Title = title, Width = width, Height = height, WindowStyle = WindowStyle.None,
+        Title = title, Width = CapsuleWidth, Height = CapsuleHeight, WindowStyle = WindowStyle.None,
         ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = Brushes.Transparent,
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI, Malgun Gothic"),
         Topmost = true, ShowInTaskbar = false, ShowActivated = activate, UseLayoutRounding = true
@@ -187,20 +182,19 @@ internal sealed class TextShelf : IDisposable
         window.Show();
     }
 
-    private static Border Frame(UIElement content, double radius, Thickness margin) => new()
+    private static Border Frame(UIElement content) => new()
     {
         Background = Island,
-        BorderBrush = Rim, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(radius),
-        Child = content, Margin = margin,
-        Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 17, ShadowDepth = 5, Opacity = .62, Direction = 270 }
+        CornerRadius = new CornerRadius(22.5),
+        Child = content, Margin = new Thickness(5, 2, 5, 10),
+        Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 13, ShadowDepth = 4, Opacity = .36, Direction = 270 }
     };
 
     private static Brush IslandSurface()
     {
-        var brush = new LinearGradientBrush { StartPoint = new Point(.14, 0), EndPoint = new Point(.72, 1) };
-        brush.GradientStops.Add(new GradientStop(Color.FromRgb(31, 40, 55), 0));
-        brush.GradientStops.Add(new GradientStop(Color.FromRgb(20, 24, 32), .45));
-        brush.GradientStops.Add(new GradientStop(Color.FromRgb(9, 11, 16), 1));
+        var brush = new LinearGradientBrush { StartPoint = new Point(.5, 0), EndPoint = new Point(.5, 1) };
+        brush.GradientStops.Add(new GradientStop(Color.FromRgb(39, 39, 39), 0));
+        brush.GradientStops.Add(new GradientStop(Color.FromRgb(21, 21, 21), 1));
         brush.Freeze();
         return brush;
     }
@@ -223,9 +217,9 @@ internal sealed class TextShelf : IDisposable
     private void SetTargetState(bool ready)
     {
         if (confirmationUntil > Environment.TickCount64) return;
-        targetLabel.Text = "여기에 놓아 텍스트 보관";
-        targetLabel.Foreground = ready ? Sky : Ink;
-        targetFrame.BorderBrush = ready ? Sky : Rim;
+        targetGlyphs.Children[0].Visibility = Visibility.Visible;
+        targetGlyphs.Children[0].Opacity = ready ? 1 : .65;
+        targetGlyphs.Children[1].Visibility = Visibility.Collapsed;
     }
 
     private void SaveDrop(object sender, DragEventArgs e)
@@ -239,97 +233,86 @@ internal sealed class TextShelf : IDisposable
             var updated = saved.Where(item => item != text).Prepend(text).ToArray();
             if (!Save(updated)) { e.Effects = DragDropEffects.None; return; }
             candidate = false;
-            confirmationUntil = Environment.TickCount64 + 620;
-            targetLabel.Text = "텍스트 보관됨";
-            targetLabel.Foreground = Sky;
-            targetFrame.BorderBrush = Sky;
-            shelf.Dispatcher.BeginInvoke(Redraw);
+            confirmationUntil = Environment.TickCount64 + 450;
+            targetGlyphs.Children[0].Visibility = Visibility.Collapsed;
+            targetGlyphs.Children[1].Visibility = Visibility.Visible;
+            shelf.Dispatcher.BeginInvoke(() => { selected = 0; Redraw(); });
         }
         catch (Exception error) when (error is COMException or InvalidOperationException) { e.Effects = DragDropEffects.None; }
     }
 
-    private Grid BuildShelf()
+    private static System.Windows.Shapes.Path CenteredGlyph(string key, Brush brush)
     {
-        var layout = new Grid { Margin = new Thickness(19, 11, 19, 13) };
-        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        layout.RowDefinitions.Add(new RowDefinition());
-        var header = new DockPanel { LastChildFill = false, Margin = new Thickness(1, 0, 1, 8) };
-        var stack = FormatVisuals.Glyph("StackIcon", Sky, 15);
-        stack.Margin = new Thickness(0, 0, 8, 0);
-        header.Children.Add(stack);
-        header.Children.Add(new TextBlock { Text = "텍스트 보관함", Foreground = Ink, FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-        count.Margin = new Thickness(8, 0, 0, 0);
-        header.Children.Add(count);
-        var close = Control("×", "보관함 닫기", shelf.Hide);
-        DockPanel.SetDock(close, Dock.Right);
-        header.Children.Add(close);
-        navigation = new StackPanel { Orientation = Orientation.Horizontal };
-        navigation.Children.Add(Control("‹", "이전 텍스트", () => scroll.ScrollToHorizontalOffset(scroll.HorizontalOffset - 148)));
-        navigation.Children.Add(Control("›", "다음 텍스트", () => scroll.ScrollToHorizontalOffset(scroll.HorizontalOffset + 148)));
-        DockPanel.SetDock(navigation, Dock.Right);
-        header.Children.Add(navigation);
-        layout.Children.Add(header);
-        scroll.Content = entries;
-        scroll.PreviewMouseWheel += (_, e) =>
-        {
-            if (scroll.ScrollableWidth <= 0) return;
-            scroll.ScrollToHorizontalOffset(scroll.HorizontalOffset - Math.Sign(e.Delta) * 148);
-            e.Handled = true;
-        };
-        Grid.SetRow(scroll, 1);
-        layout.Children.Add(scroll);
-        return layout;
+        var glyph = FormatVisuals.Glyph(key, brush, 15);
+        glyph.HorizontalAlignment = HorizontalAlignment.Center;
+        glyph.VerticalAlignment = VerticalAlignment.Center;
+        return glyph;
     }
 
-    private static Button Control(string icon, string name, Action action)
+    private void Navigate(int steps)
     {
-        var button = View.Button(icon, action);
-        button.Width = 26;
-        button.Height = button.MinHeight = 25;
-        button.Padding = new Thickness(0);
-        button.Content = new TextBlock { Text = icon, FontSize = 15, Foreground = Dim };
-        button.Background = View.Brush("#232B37");
-        button.BorderBrush = View.Brush("#384252");
-        button.Foreground = Ink;
-        button.Margin = new Thickness(3, 0, 0, 0);
-        AutomationProperties.SetName(button, name);
-        return button;
+        var next = Math.Clamp(selected + steps, 0, Math.Max(0, saved.Count - 1));
+        if (next == selected) return;
+        selected = next;
+        Redraw();
     }
 
     private void Redraw()
     {
-        entries.Children.Clear();
-        count.Text = saved.Count.ToString();
-        if (navigation is not null) navigation.Visibility = saved.Count > 3 ? Visibility.Visible : Visibility.Collapsed;
+        shelfContent.Children.Clear();
         if (saved.Count == 0)
-            entries.Children.Add(new TextBlock { Text = "보관한 텍스트가 없습니다.", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, FontSize = 13 });
-        foreach (var text in saved)
         {
-            var row = new Grid { Width = saved.Count == 1 ? 277 : 143, Height = 57, Margin = new Thickness(0, 0, 7, 0) };
-            var preview = text.Length > 240 ? text[..240] + "…" : text;
-            var card = new Border
-            {
-                Background = View.Brush("#1D2635"), BorderBrush = CardRim, BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(14), Padding = new Thickness(10, 8, 28, 8), Cursor = Cursors.Hand,
-                ToolTip = preview,
-                Child = new TextBlock { Text = preview, Foreground = Ink, FontSize = 12, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 36, VerticalAlignment = VerticalAlignment.Center }
-            };
-            card.MouseEnter += (_, _) => card.BorderBrush = Sky;
-            card.MouseLeave += (_, _) => card.BorderBrush = CardRim;
-            WireDrag(card, text);
-            row.Children.Add(card);
-            var remove = Control("×", "텍스트 삭제", () =>
-            {
-                if (Save(saved.Where(item => item != text).ToArray())) Redraw();
-            });
-            remove.Width = 21;
-            remove.Height = remove.MinHeight = 21;
-            remove.HorizontalAlignment = HorizontalAlignment.Right;
-            remove.VerticalAlignment = VerticalAlignment.Center;
-            remove.Margin = new Thickness(0, 0, 6, 0);
-            row.Children.Add(remove);
-            entries.Children.Add(row);
+            shelfContent.Children.Add(CenteredGlyph("StackIcon", Dim));
+            return;
         }
+
+        selected = Math.Clamp(selected, 0, saved.Count - 1);
+        var text = saved[selected];
+        var preview = text.Trim().ReplaceLineEndings(" ");
+        var dock = new DockPanel { Margin = new Thickness(15, 0, 15, 0) };
+        if (saved.Count > 1)
+        {
+            AddArrow(dock, Dock.Left, "M 7,1 L 2,6 L 7,11", "이전 텍스트", -1, selected > 0);
+            AddArrow(dock, Dock.Right, "M 2,1 L 7,6 L 2,11", "다음 텍스트", 1, selected < saved.Count - 1);
+        }
+        var item = new Border
+        {
+            Background = Brushes.Transparent, Cursor = Cursors.Hand, Padding = new Thickness(5, 0, 5, 0),
+            Child = new TextBlock
+            {
+                Text = preview, Foreground = Ink, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center
+            }
+        };
+        var remove = new MenuItem { Header = "삭제" };
+        remove.Click += (_, _) =>
+        {
+            if (Save(saved.Where(value => value != text).ToArray())) Redraw();
+        };
+        item.ContextMenu = new ContextMenu();
+        item.ContextMenu.Items.Add(remove);
+        WireDrag(item, text);
+        dock.Children.Add(item);
+        shelfContent.Children.Add(dock);
+    }
+
+    private void AddArrow(DockPanel panel, Dock dock, string path, string name, int step, bool enabled)
+    {
+        var arrow = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse(path), Stroke = Dim, StrokeThickness = 1.5,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
+        };
+        var button = new Button
+        {
+            Content = arrow, Width = 24, Padding = new Thickness(0), MinHeight = 0,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            ToolTip = name, IsEnabled = enabled, Opacity = enabled ? 1 : .26
+        };
+        System.Windows.Automation.AutomationProperties.SetName(button, name);
+        button.Click += (_, _) => Navigate(step);
+        DockPanel.SetDock(button, dock);
+        panel.Children.Add(button);
     }
 
     private void WireDrag(Border card, string text)
