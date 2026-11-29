@@ -17,7 +17,16 @@ internal sealed class Engines
         LibreOffice = Find("soffice.exe", Path.Combine(AppContext.BaseDirectory, "engines", "LibreOffice", "program", "soffice.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "LibreOffice", "program", "soffice.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "LibreOffice", "program", "soffice.exe"));
+        var localOffice = OfficeEngine.Executable(OfficeEngine.Root);
+        if (LibreOffice is null && File.Exists(localOffice)) LibreOffice = localOffice;
     }
+
+    public static string DisplayName(Engine engine) => engine switch
+    {
+        Engine.Ffmpeg => "FFmpeg",
+        Engine.LibreOffice or Engine.RhwpWithLibreOffice => "Office 엔진",
+        _ => "내장 엔진"
+    };
 
     public bool IsReady(Engine engine) => engine switch
     {

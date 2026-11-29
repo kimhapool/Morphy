@@ -56,10 +56,12 @@ internal sealed class SettingsWindow : UtilityWindow
     private readonly StackPanel body = new();
     private string? installationMessage;
     private bool installing;
+    private CancellationTokenSource? officePreparation;
 
-    public SettingsWindow(Window owner) : base(owner, "설정", 515, 440)
+    public SettingsWindow(Window owner) : base(owner, "설정", 535, 530)
     {
-        SetBody(body);
+        SetBody(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        Closed += (_, _) => officePreparation?.Cancel();
         app.Engines.Refresh();
         Render();
     }
@@ -83,8 +85,27 @@ internal sealed class SettingsWindow : UtilityWindow
             Render();
         });
         AddEngine("FFmpeg", "동영상 · 오디오", Engine.Ffmpeg, "Gyan.FFmpeg", "https://ffmpeg.org/download.html");
-        AddEngine("LibreOffice", "Word · Excel · PowerPoint", Engine.LibreOffice, "TheDocumentFoundation.LibreOffice",
-            "https://www.libreoffice.org/download/download-libreoffice/");
+        AddOfficeEngine();
+        var shortcut = CreateRow("보관함 단축키", app.State.TextShelfEnabled && !app.ShelfShortcutRegistered &&
+            app.State.TextShelfShortcut != ShelfShortcut.Off ? "등록 실패 · 다른 단축키를 선택하세요" : null);
+        var choices = Enum.GetValues<ShelfShortcut>();
+        var keys = new ComboBox { ItemsSource = choices.Select(App.ShortcutLabel), SelectedIndex = Array.IndexOf(choices, app.State.TextShelfShortcut),
+            MinWidth = 104, VerticalAlignment = VerticalAlignment.Center };
+        System.Windows.Automation.AutomationProperties.SetName(keys, "보관함 단축키");
+        keys.SelectionChanged += (_, _) =>
+        {
+            if (keys.SelectedIndex < 0) return;
+            app.SetShelfShortcut(choices[keys.SelectedIndex]);
+            Dispatcher.BeginInvoke(Render);
+        };
+        AddRight(shortcut, keys);
+        AddRight(CreateRow("보관함", "현재 Windows 계정으로 암호화"),
+            View.Button("전체 삭제", () =>
+            {
+                if (MessageBox.Show(this, "보관한 텍스트를 모두 삭제할까요?", "Morphy", MessageBoxButton.YesNo,
+                    MessageBoxImage.Question) == MessageBoxResult.Yes && !app.ClearTextShelf())
+                    View.ShowMessage("보관함 파일을 갱신하지 못했습니다.", "삭제 실패", this);
+            }, "Quiet"));
         var licenses = View.Button("오픈소스 라이선스", ShowLicenses, "Quiet");
         licenses.HorizontalAlignment = HorizontalAlignment.Left;
         licenses.FontSize = 12;
@@ -97,6 +118,60 @@ internal sealed class SettingsWindow : UtilityWindow
                 Text = installationMessage, TextWrapping = TextWrapping.Wrap, Foreground = View.Resource("Muted"),
                 FontSize = 12, Margin = new Thickness(0, 2, 0, 0), ToolTip = installationMessage
             });
+        }
+    }
+
+    private void AddOfficeEngine()
+    {
+        var executable = app.Engines.LibreOffice;
+        var detail = executable is null ? "Word · Excel · PowerPoint / 공식 패키지 약 376 MB"
+            : $"Word · Excel · PowerPoint / {FileVersionInfo.GetVersionInfo(executable).ProductVersion}";
+        var row = CreateRow("Office 엔진", detail);
+        row.ToolTip = executable ?? OfficeEngine.SourcePage;
+        if (executable is not null)
+        {
+            AddRight(row, new TextBlock { Text = "사용 가능", Foreground = View.Resource("AccentInk"),
+                FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+            return;
+        }
+        var button = officePreparation is null
+            ? View.Button("엔진 받기", PrepareOffice)
+            : View.Button("취소", () => officePreparation?.Cancel(), "Quiet");
+        button.IsEnabled = !installing || officePreparation is not null;
+        AddRight(row, button);
+    }
+
+    private async void PrepareOffice()
+    {
+        if (installing) return;
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(15));
+        officePreparation = cancellation;
+        installing = true;
+        installationMessage = "Office 엔진 다운로드 준비 중…";
+        Render();
+        try
+        {
+            var progress = new Progress<string>(message =>
+            {
+                if (officePreparation != cancellation || !IsVisible) return;
+                installationMessage = message;
+                if (body.Children[^1] is TextBlock status) { status.Text = message; status.ToolTip = message; }
+            });
+            await OfficeEngine.PrepareAsync(OfficeEngine.Root, null, progress, cancellation.Token);
+            installationMessage = "Office 엔진을 사용할 수 있습니다.";
+        }
+        catch (OperationCanceledException) { installationMessage = "Office 엔진 준비가 중단됐습니다."; }
+        catch (Exception error)
+        {
+            installationMessage = "Office 엔진을 준비하지 못했습니다. 다시 시도할 수 있습니다.";
+            if (IsVisible) View.ShowMessage(error.Message, "Office 엔진 준비 실패", this);
+        }
+        finally
+        {
+            officePreparation = null;
+            installing = false;
+            app.Engines.Refresh();
+            if (IsVisible) Render();
         }
     }
 

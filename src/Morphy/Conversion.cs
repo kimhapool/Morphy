@@ -14,7 +14,7 @@ internal sealed partial class Conversion(Engines engines)
     {
         var format = Formats.For(input).FirstOrDefault(choice => choice.Key == target)
             ?? throw new InvalidOperationException("이 파일에 사용할 수 없는 변환 형식입니다.");
-        if (!engines.IsReady(format.Engine)) throw new IOException("변환 엔진이 필요합니다.");
+        if (!engines.IsReady(format.Engine)) throw new IOException($"{format.Label} 변환에는 {Engines.DisplayName(format.Engine)}이 필요합니다. Morphy 설정에서 준비할 수 있습니다.");
         var folder = outputFolder ?? Path.GetDirectoryName(input) ?? throw new IOException("저장 위치를 찾을 수 없습니다.");
         if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("저장 폴더를 찾을 수 없습니다.");
         var staging = Path.Combine(folder, $".morphy-{Guid.NewGuid():N}");

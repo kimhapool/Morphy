@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -10,6 +11,8 @@ using System.Windows.Media.Effects;
 using System.Windows.Threading;
 
 namespace Morphy;
+
+internal enum ShelfShortcut { CtrlW, CtrlAltW, Off }
 
 internal sealed class TextShelf : IDisposable
 {
@@ -45,6 +48,7 @@ internal sealed class TextShelf : IDisposable
     private long releasedAt;
     private long confirmationUntil;
     private int selected;
+    private bool storeUnreadable;
 
     public TextShelf(string folder)
     {
@@ -95,12 +99,15 @@ internal sealed class TextShelf : IDisposable
         Redraw();
     }
 
-    public bool SetEnabled(bool enabled)
+    public bool SetEnabled(bool enabled, ShelfShortcut shortcut = ShelfShortcut.Off)
     {
         if (stopped) return false;
+        if (shortcutRegistered) UnregisterHotKey(hotkeySource.Handle, HotkeyId);
+        shortcutRegistered = false;
         if (enabled)
         {
-            shortcutRegistered = shortcutRegistered || RegisterHotKey(hotkeySource.Handle, HotkeyId, 0x4002, 0x57);
+            var flags = shortcut == ShelfShortcut.CtrlAltW ? 0x4003u : 0x4002u;
+            if (shortcut != ShelfShortcut.Off) shortcutRegistered = RegisterHotKey(hotkeySource.Handle, HotkeyId, flags, 0x57);
             pressed = NativeDrag.KeyDown(0x01);
             candidate = false;
             timer.Start();
@@ -109,10 +116,16 @@ internal sealed class TextShelf : IDisposable
         {
             timer.Stop();
             targetMotion.Close(immediate: true);
-            if (shortcutRegistered) UnregisterHotKey(hotkeySource.Handle, HotkeyId);
-            shortcutRegistered = false;
         }
         return shortcutRegistered;
+    }
+
+    public bool Clear()
+    {
+        if (!Save([], allowUnreadable: true)) return false;
+        selected = 0;
+        Redraw();
+        return true;
     }
 
     public void Toggle()
@@ -437,27 +450,52 @@ internal sealed class TextShelf : IDisposable
     {
         try
         {
-            return File.Exists(storePath)
-                ? (JsonSerializer.Deserialize<List<string>>(File.ReadAllText(storePath)) ?? []).Where(text => !string.IsNullOrEmpty(text)).ToList()
-                : [];
+            if (!File.Exists(storePath)) return [];
+            var value = File.ReadAllText(storePath);
+            var items = Decode(value).Where(text => !string.IsNullOrEmpty(text)).ToList();
+            if (!value.StartsWith("dpapi:", StringComparison.Ordinal))
+            {
+                try { Persist(items); }
+                catch (Exception error) when (StorageError(error)) { }
+            }
+            return items;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return []; }
+        catch (Exception error) when (StorageError(error))
+        {
+            storeUnreadable = true;
+            return [];
+        }
     }
 
-    private bool Save(string[] updated)
+    private bool Save(string[] updated, bool allowUnreadable = false)
     {
+        if (storeUnreadable && !allowUnreadable) return false;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(storePath)!);
-            var temp = storePath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(updated));
-            File.Move(temp, storePath, overwrite: true);
+            Persist(updated);
             saved.Clear();
             saved.AddRange(updated);
+            storeUnreadable = false;
             return true;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+        catch (Exception error) when (StorageError(error)) { return false; }
     }
+
+    private void Persist(IEnumerable<string> items)
+    {
+        var encrypted = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(items), null, DataProtectionScope.CurrentUser);
+        Directory.CreateDirectory(Path.GetDirectoryName(storePath)!);
+        var temp = storePath + ".tmp";
+        File.WriteAllText(temp, "dpapi:" + Convert.ToBase64String(encrypted));
+        File.Move(temp, storePath, overwrite: true);
+    }
+
+    private static List<string> Decode(string value) => value.StartsWith("dpapi:", StringComparison.Ordinal)
+        ? JsonSerializer.Deserialize<List<string>>(ProtectedData.Unprotect(Convert.FromBase64String(value[6..]), null, DataProtectionScope.CurrentUser)) ?? []
+        : JsonSerializer.Deserialize<List<string>>(value) ?? [];
+
+    private static bool StorageError(Exception error) => error is IOException or UnauthorizedAccessException
+        or JsonException or CryptographicException or FormatException;
 
     public void Dispose()
     {

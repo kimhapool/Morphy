@@ -109,6 +109,8 @@ public partial class MainWindow : Window
         var paths = PendingPaths();
         var ready = Formats.Common(paths, Application.Engines);
         var all = Formats.Common(paths, Application.Engines, onlyReady: false);
+        var needed = all.Where(format => !Application.Engines.IsReady(format.Engine))
+            .Select(format => Engines.DisplayName(format.Engine)).Distinct().ToArray();
         var signature = string.Join('|', ready.Select(format => format.Key));
         if (signature != formatsInView)
         {
@@ -136,9 +138,9 @@ public partial class MainWindow : Window
         FormatEmpty.Text = paths.Length == 0
             ? Queue.IsBusy ? "변환 작업이 진행 중입니다" : "파일을 추가하면 표시됩니다"
             : all.Length == 0 ? "공통 변환 형식이 없습니다. 파일을 나누어 추가하세요."
-            : "이 파일을 변환하려면 엔진을 설치하세요.";
-        var missingEngine = ready.Length < all.Length;
-        EngineAction.Visibility = missingEngine ? Visibility.Visible : Visibility.Collapsed;
+            : $"필요한 엔진: {string.Join(" · ", needed)}";
+        EngineAction.Visibility = needed.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        EngineAction.ToolTip = needed.Length > 0 ? string.Join(" · ", needed) : null;
         UpdateFormatSummary(paths);
     }
 
@@ -217,7 +219,8 @@ public partial class MainWindow : Window
         };
         if (item.Status == WorkStatus.Failed)
         {
-            var details = View.Button(status, () => View.ShowMessage(item.Error ?? "변환을 완료하지 못했습니다.", "변환 실패", this), "Quiet");
+            var details = View.Button(status, () => View.ShowMessage(item.Error ?? "변환을 완료하지 못했습니다.",
+                "변환 실패", this, () => Queue.Retry(item)), "Quiet");
             details.MinHeight = 24;
             details.Padding = new Thickness(0, 1, 0, 0);
             details.FontSize = 11;
@@ -398,7 +401,7 @@ internal static class View
         catch (Win32Exception error) { ShowMessage(error.Message, "폴더 열기 실패", owner); }
     }
 
-    public static void ShowMessage(string text, string title, Window? owner = null)
+    public static void ShowMessage(string text, string title, Window? owner = null, Action? retry = null)
     {
         var dialog = new UtilityWindow(owner, title, 510, 360);
         var details = new TextBox
@@ -408,7 +411,17 @@ internal static class View
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontSize = 14, Padding = new Thickness(4),
             Margin = new Thickness(0, 0, 0, 12)
         };
-        dialog.SetBody(details);
+        if (retry is null) dialog.SetBody(details);
+        else
+        {
+            var panel = new DockPanel();
+            var button = Button("이 파일 다시 시도", () => { dialog.Close(); retry(); });
+            button.HorizontalAlignment = HorizontalAlignment.Left;
+            DockPanel.SetDock(button, Dock.Bottom);
+            panel.Children.Add(button);
+            panel.Children.Add(details);
+            dialog.SetBody(panel);
+        }
         dialog.ShowDialog();
     }
 }

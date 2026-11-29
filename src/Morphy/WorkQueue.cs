@@ -8,6 +8,7 @@ internal sealed class WorkItem(string path)
     public WorkStatus Status { get; set; }
     public string? Format { get; set; }
     public string? Error { get; set; }
+    public string? OutputFolder { get; set; }
     public string[] Outputs { get; set; } = [];
     public bool CanConvert => Status is WorkStatus.Ready or WorkStatus.Failed or WorkStatus.Canceled;
     public bool IsActive => Status is WorkStatus.Waiting or WorkStatus.Running;
@@ -84,6 +85,12 @@ internal sealed class WorkQueue(Store store, Engines engines)
         Enqueue(new Batch(newItems, target, outputFolder, true));
     }
 
+    public void Retry(WorkItem item)
+    {
+        if (IsCanceling || !Items.Contains(item) || item.Status != WorkStatus.Failed || item.Format is null) return;
+        Enqueue(new Batch([item], item.Format, item.OutputFolder, false));
+    }
+
     private static string[] Normalize(IEnumerable<string> paths) =>
         paths.Where(Path.IsPathFullyQualified).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
@@ -93,6 +100,7 @@ internal sealed class WorkQueue(Store store, Engines engines)
         {
             item.Status = WorkStatus.Waiting;
             item.Format = batch.Target;
+            item.OutputFolder = batch.OutputFolder;
             item.Error = null;
             item.Outputs = [];
         }

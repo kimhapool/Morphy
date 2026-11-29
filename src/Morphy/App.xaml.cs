@@ -27,6 +27,7 @@ public partial class App : Application
     internal WorkQueue Queue { get; private set; } = null!;
     internal static App Instance => (App)Current;
     internal bool Exiting => exiting;
+    internal bool ShelfShortcutRegistered { get; private set; }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -77,12 +78,28 @@ public partial class App : Application
         ApplyShelfSetting();
     }
 
+    internal void SetShelfShortcut(ShelfShortcut shortcut)
+    {
+        State.TextShelfShortcut = shortcut;
+        State.Save();
+        ApplyShelfSetting();
+    }
+
+    internal bool ClearTextShelf() => textShelf?.Clear() == true;
+
+    internal static string ShortcutLabel(ShelfShortcut shortcut) => shortcut switch
+    {
+        ShelfShortcut.CtrlAltW => "Ctrl+Alt+W",
+        ShelfShortcut.Off => "사용 안 함",
+        _ => "Ctrl+W"
+    };
+
     private void ApplyShelfSetting()
     {
-        var registered = textShelf?.SetEnabled(State.TextShelfEnabled) == true;
+        ShelfShortcutRegistered = textShelf?.SetEnabled(State.TextShelfEnabled, State.TextShelfShortcut) == true;
         if (trayShelf is not null) trayShelf.Checked = State.TextShelfEnabled;
-        if (State.TextShelfEnabled && !registered)
-            Notify("텍스트 보관함", "Ctrl+W를 등록하지 못했습니다. 알림 영역에서 보관함을 열 수 있습니다.", Forms.ToolTipIcon.Warning);
+        if (State.TextShelfEnabled && State.TextShelfShortcut != ShelfShortcut.Off && !ShelfShortcutRegistered)
+            Notify("텍스트 보관함", $"{ShortcutLabel(State.TextShelfShortcut)}를 등록할 수 없습니다. 설정에서 다른 키를 선택하세요.", Forms.ToolTipIcon.Warning);
     }
 
     internal void ShowMain()
@@ -139,7 +156,7 @@ public partial class App : Application
         trayGesture = new Forms.ToolStripMenuItem("Ctrl 드래그", null, (_, _) => ToggleGesture()) { Checked = State.GestureEnabled };
         menu.Items.Add(trayGesture);
         menu.Items.Add("텍스트 보관함 열기", null, (_, _) => textShelf?.Toggle());
-        trayShelf = new Forms.ToolStripMenuItem("텍스트 보관 제스처 · Ctrl+W", null, (_, _) => ToggleTextShelf());
+        trayShelf = new Forms.ToolStripMenuItem("텍스트 보관 제스처", null, (_, _) => ToggleTextShelf());
         menu.Items.Add(trayShelf);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("종료", null, (_, _) => RequestExit());
@@ -219,12 +236,14 @@ internal sealed class Store
     {
         public bool GestureEnabled { get; set; } = true;
         public bool TextShelfEnabled { get; set; } = true;
+        public ShelfShortcut TextShelfShortcut { get; set; }
         public string? OutputFolder { get; set; }
         public List<HistoryItem> History { get; set; } = [];
     }
     private Saved saved = new();
     public bool GestureEnabled { get => saved.GestureEnabled; set => saved.GestureEnabled = value; }
     public bool TextShelfEnabled { get => saved.TextShelfEnabled; set => saved.TextShelfEnabled = value; }
+    public ShelfShortcut TextShelfShortcut { get => saved.TextShelfShortcut; set => saved.TextShelfShortcut = value; }
     public string? OutputFolder { get => saved.OutputFolder; set => saved.OutputFolder = value; }
     public List<HistoryItem> History => saved.History;
 
@@ -235,6 +254,7 @@ internal sealed class Store
             var path = Path.Combine(Folder, "settings.json");
             if (File.Exists(path)) saved = JsonSerializer.Deserialize<Saved>(File.ReadAllText(path)) ?? new Saved();
             if (saved.OutputFolder is not null && !Path.IsPathFullyQualified(saved.OutputFolder)) saved.OutputFolder = null;
+            if (!Enum.IsDefined(saved.TextShelfShortcut)) saved.TextShelfShortcut = ShelfShortcut.CtrlW;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
     }
