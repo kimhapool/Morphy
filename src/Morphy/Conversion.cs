@@ -26,7 +26,15 @@ internal sealed partial class Conversion(Engines engines)
             var tempOutput = Path.Combine(staging, "output." + target);
             var kind = Formats.Kind(input);
             string[] results = [tempOutput];
-            if (format.Engine == Engine.Ffmpeg)
+            if (format.Engine == Engine.OfficeText)
+            {
+                try { ConvertOfficeText(input, tempOutput, target, token); }
+                catch (OfficeTextLimitException) when (engines.LibreOffice is not null)
+                {
+                    results = [await ConvertOffice(input, staging, kind, target, token).ConfigureAwait(false)];
+                }
+            }
+            else if (format.Engine == Engine.Ffmpeg)
                 await ConvertMedia(input, tempOutput, target, token).ConfigureAwait(false);
             else if (format.Engine is Engine.Rhwp or Engine.RhwpWithLibreOffice)
                 results = await ConvertHangul(input, staging, tempOutput, kind, target, token).ConfigureAwait(false);

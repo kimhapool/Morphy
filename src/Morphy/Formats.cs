@@ -1,7 +1,7 @@
 namespace Morphy;
 
 internal enum Family { Image, Video, Audio, Pdf, Hangul, Document, Sheet, Slides, Data, Unknown }
-internal enum Engine { BuiltIn, Ffmpeg, LibreOffice, Rhwp, RhwpWithLibreOffice }
+internal enum Engine { BuiltIn, OfficeText, Ffmpeg, LibreOffice, Rhwp, RhwpWithLibreOffice }
 internal sealed record Format(string Key, string Name, Engine Engine = Engine.BuiltIn)
 {
     public string Label => Key.ToUpperInvariant();
@@ -117,7 +117,12 @@ internal static class Formats
             Family.Document => Document, Family.Sheet => Sheet, Family.Slides => Slides,
             Family.Data => Data, _ => []
         };
-        return choices.Where(format => format.Key != extension).ToArray();
+        return choices.Where(format => format.Key != extension).Select(format => (extension, format.Key) switch
+        {
+            ("xls" or "xlsx", "csv") => format with { Engine = Engine.OfficeText },
+            ("docx", "txt") => format with { Engine = Engine.OfficeText },
+            _ => format
+        }).ToArray();
     }
 
     public static Format[] Common(IReadOnlyList<string> files, Engines engines, bool onlyReady = true)
