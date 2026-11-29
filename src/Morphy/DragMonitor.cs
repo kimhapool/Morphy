@@ -142,7 +142,7 @@ internal sealed class DropPanel : Window
 
     public bool HasFiles => files.Length > 0;
 
-    public DropPanel(Engines engines, Action<string[], string> onDrop)
+    public DropPanel(Engines engines, Action<string[], string> onDrop, bool clickable = false)
     {
         this.engines = engines;
         this.onDrop = onDrop;
@@ -152,11 +152,11 @@ internal sealed class DropPanel : Window
         Background = Brushes.Transparent;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI, Malgun Gothic");
         ShowInTaskbar = false;
-        ShowActivated = false;
+        ShowActivated = clickable;
         Topmost = true;
         Width = 84;
         Height = 84;
-        AllowDrop = true;
+        AllowDrop = !clickable;
         UseLayoutRounding = true;
         Content = surface;
         PreviewDragEnter += Track;
@@ -164,7 +164,40 @@ internal sealed class DropPanel : Window
         PreviewDragLeave += (_, _) => view?.Highlight(null);
         PreviewDrop += Accept;
         handle = new WindowInteropHelper(this).EnsureHandle();
-        HwndSource.FromHwnd(handle)?.AddHook(NoActivate);
+        if (clickable)
+        {
+            Title = "Morphy 파일 변환";
+            Deactivated += (_, _) => Reset();
+            PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == System.Windows.Input.Key.Escape) Reset();
+            };
+            MouseMove += (_, e) =>
+            {
+                if (view is { } current) current.Highlight(current.TargetAt(e.GetPosition(current)));
+            };
+            MouseLeave += (_, _) => view?.Highlight(null);
+            PreviewMouseLeftButtonUp += (_, e) =>
+            {
+                if (view is null || view.TargetAt(e.GetPosition(view)) is not { } format) return;
+                var paths = files;
+                Reset();
+                onDrop(paths, format);
+            };
+        }
+        else HwndSource.FromHwnd(handle)?.AddHook(NoActivate);
+    }
+
+    public void SelectFile(string path)
+    {
+        if (!NativeDrag.GetCursorPos(out var cursor)) return;
+        Reset();
+        files = [path];
+        source = anchor = cursor;
+        Present();
+        if (!HasFiles) return;
+        Show();
+        Activate();
     }
 
     private static nint NoActivate(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)

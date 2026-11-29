@@ -13,8 +13,12 @@ public partial class App : Application
     private RegisteredWaitHandle? activationRegistration;
     private Forms.NotifyIcon? tray;
     private Forms.ToolStripMenuItem? trayGesture;
+    private Forms.ToolStripMenuItem? trayShelf;
     private MainWindow? main;
     private DragMonitor? monitor;
+    private DropPanel? contextConverter;
+    private ShellRequests? shellRequests;
+    private TextShelf? textShelf;
     private bool exiting;
     private bool trayHintShown;
 
@@ -27,11 +31,14 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        var convertPath = ShellRequests.Parse(e.Args);
         instance = new Mutex(true, "Local\\Kixha.Morphy.App.1", out var firstInstance);
         activation = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\Kixha.Morphy.Activate.1");
         if (!firstInstance)
         {
-            activation.Set();
+            if (convertPath is null) activation.Set();
+            else if (!ShellRequests.Send(convertPath))
+                MessageBox.Show("실행 중인 Morphy에 파일을 전달하지 못했습니다.", "Morphy");
             Shutdown();
             return;
         }
@@ -42,14 +49,40 @@ public partial class App : Application
         main = new MainWindow();
         MainWindow = main;
         monitor = new DragMonitor(Engines, OnOverlayDrop) { Enabled = State.GestureEnabled };
+        contextConverter = new DropPanel(Engines, OnOverlayDrop, clickable: true);
+        shellRequests = new ShellRequests(path => Dispatcher.BeginInvoke(() => OpenContextConverter(path)));
+        _ = shellRequests.Listen();
+        textShelf = new TextShelf(Store.Folder);
         SetTray();
+        ApplyShelfSetting();
         activationRegistration = ThreadPool.RegisterWaitForSingleObject(activation,
             (_, _) => Dispatcher.BeginInvoke(ShowMain), null, Timeout.Infinite, executeOnlyOnce: false);
-        if (!e.Args.Contains("--background"))
+        if (convertPath is not null) OpenContextConverter(convertPath);
+        else if (!e.Args.Contains("--background") && !e.Args.Contains("--convert"))
         {
             if (e.Args.Length > 0) Queue.Add(e.Args.Where(File.Exists));
             ShowMain();
         }
+    }
+
+    private void OpenContextConverter(string path)
+    {
+        if (!exiting && File.Exists(path)) contextConverter?.SelectFile(path);
+    }
+
+    internal void ToggleTextShelf()
+    {
+        State.TextShelfEnabled = !State.TextShelfEnabled;
+        State.Save();
+        ApplyShelfSetting();
+    }
+
+    private void ApplyShelfSetting()
+    {
+        var registered = textShelf?.SetEnabled(State.TextShelfEnabled) == true;
+        if (trayShelf is not null) trayShelf.Checked = State.TextShelfEnabled;
+        if (State.TextShelfEnabled && !registered)
+            Notify("텍스트 보관함", "Ctrl+W를 등록하지 못했습니다. 알림 영역에서 보관함을 열 수 있습니다.", Forms.ToolTipIcon.Warning);
     }
 
     internal void ShowMain()
@@ -105,6 +138,9 @@ public partial class App : Application
         menu.Items.Add("Morphy 열기", null, (_, _) => ShowMain());
         trayGesture = new Forms.ToolStripMenuItem("Ctrl 드래그", null, (_, _) => ToggleGesture()) { Checked = State.GestureEnabled };
         menu.Items.Add(trayGesture);
+        menu.Items.Add("텍스트 보관함 열기", null, (_, _) => textShelf?.Toggle());
+        trayShelf = new Forms.ToolStripMenuItem("텍스트 보관 제스처 · Ctrl+W", null, (_, _) => ToggleTextShelf());
+        menu.Items.Add(trayShelf);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("종료", null, (_, _) => RequestExit());
         tray = new Forms.NotifyIcon { Icon = (System.Drawing.Icon)icon.Clone(), ContextMenuStrip = menu, Text = "Morphy", Visible = true };
@@ -156,6 +192,9 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         monitor?.Dispose();
+        textShelf?.Dispose();
+        contextConverter?.Close();
+        shellRequests?.Dispose();
         if (tray is not null)
         {
             tray.Visible = false;
@@ -174,16 +213,18 @@ internal sealed record HistoryItem(string Input, string Format, string[] Outputs
 
 internal sealed class Store
 {
-    private static readonly string Folder = Path.Combine(
+    internal static readonly string Folder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kixha", "Morphy");
     private sealed class Saved
     {
         public bool GestureEnabled { get; set; } = true;
+        public bool TextShelfEnabled { get; set; } = true;
         public string? OutputFolder { get; set; }
         public List<HistoryItem> History { get; set; } = [];
     }
     private Saved saved = new();
     public bool GestureEnabled { get => saved.GestureEnabled; set => saved.GestureEnabled = value; }
+    public bool TextShelfEnabled { get => saved.TextShelfEnabled; set => saved.TextShelfEnabled = value; }
     public string? OutputFolder { get => saved.OutputFolder; set => saved.OutputFolder = value; }
     public List<HistoryItem> History => saved.History;
 

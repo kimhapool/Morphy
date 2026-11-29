@@ -13,6 +13,12 @@
             <File Id="MorphyExe" Source="$(var.PublishDir)\Morphy.exe" />
             <RegistryValue Root="HKCU" Key="Software\Kixha\Morphy\Installer" Name="Installed" Value="1" Type="integer" KeyPath="yes" />
           </Component>
+          <Component Id="MorphyContextMenu" Guid="6A7F76AE-D50E-455C-B891-47C149F9584C">
+            <RegistryValue Root="HKCU" Key="Software\Classes\*\shell\Morphy.Convert" Name="MUIVerb" Value="Morphy로 변환" Type="string" KeyPath="yes" />
+            <RegistryValue Root="HKCU" Key="Software\Classes\*\shell\Morphy.Convert" Name="Icon" Value="[#MorphyExe],0" Type="string" />
+            <RegistryValue Root="HKCU" Key="Software\Classes\*\shell\Morphy.Convert" Name="MultiSelectModel" Value="Single" Type="string" />
+            <RegistryValue Root="HKCU" Key="Software\Classes\*\shell\Morphy.Convert\command" Value="&quot;[#MorphyExe]&quot; --convert &quot;%1&quot;" Type="string" />
+          </Component>
         </Directory>
       </Directory>
     </StandardDirectory>
@@ -24,6 +30,7 @@
     </StandardDirectory>
     <Feature Id="MorphyFeature" Title="Morphy" Level="1">
       <ComponentRef Id="MorphyApp" />
+      <ComponentRef Id="MorphyContextMenu" />
       <ComponentRef Id="MorphyShortcut" />
     </Feature>
   </Package>

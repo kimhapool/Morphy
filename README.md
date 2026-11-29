@@ -12,9 +12,18 @@ Morphy는 파일을 끌어서 형식을 바꾸는 Windows 앱입니다. [Filee](
 
 선택 가능한 형식이 3개 이상이면 형식 수만큼 변이 있는 다각형으로 표시됩니다. 예를 들어 형식이 6개면 육각형으로 열립니다.
 
+MSI로 설치하면 파일 한 개를 우클릭한 후 **Morphy로 변환**을 선택할 수 있습니다. 열리는 빠른 변환 메뉴에서 원하는 형식을 클릭합니다. Windows 11에서는 **더 많은 옵션 표시**에 있습니다.
+
 본창의 **파일 추가** 또는 **Ctrl+O**로도 파일을 선택할 수 있습니다. 여러 파일을 추가하면 공통 변환 형식이 표시됩니다. 변환 기록에서 결과 파일의 위치를 바로 열 수 있습니다. 같은 이름의 결과 파일은 번호를 붙여 별도로 저장합니다.
 
 창을 닫으면 알림 영역에서 계속 실행됩니다. 알림 영역 메뉴에서 앱을 다시 열거나 종료할 수 있습니다. **설정**에서 Ctrl 드래그와 Windows 로그인 시 실행을 제어할 수 있습니다.
+
+### 텍스트 보관함
+
+1. 텍스트를 선택하고, `Ctrl`을 누른 채 화면 상단 중앙으로 끌어 보관 영역에 놓습니다.
+2. `Ctrl+W`로 보관함을 열고, 원하는 항목을 텍스트 드롭을 지원하는 입력란으로 끌어 놓습니다.
+
+보관한 일반 텍스트는 현재 Windows 계정의 `%LOCALAPPDATA%\Kixha\Morphy\text-shelf.json`에 저장됩니다. 보관함에서 항목을 개별 삭제할 수 있습니다. `Ctrl+W`는 Morphy가 실행 중일 때 전역 단축키이며, 알림 영역의 **텍스트 보관 제스처 · Ctrl+W**에서 끌 수 있습니다. 단축키를 꺼도 알림 영역에서 보관함을 열 수 있습니다.
 
 ## 변환 형식
 
@@ -47,7 +56,7 @@ MSI를 만드는 경우 WiX 5.0.2를 설치하고 아래 명령을 실행합니�
 ```powershell
 dotnet tool install --global wix --version 5.0.2
 Push-Location .\installer
-wix build .\Morphy.wxs -arch x64 -d Version=0.1.0 -d "PublishDir=$((Resolve-Path ..\publish).Path)" -o ..\publish\Morphy-0.1.0-x64.msi
+wix build .\Morphy.wxs -arch x64 -d Version=0.1.1 -d "PublishDir=$((Resolve-Path ..\publish).Path)" -o ..\publish\Morphy-0.1.1-x64.msi
 Pop-Location
 ```
 

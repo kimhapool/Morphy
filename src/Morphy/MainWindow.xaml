@@ -8,7 +8,7 @@
  SnapsToDevicePixels="True" AllowDrop="True" PreviewDragOver="OnPreviewDragOver"
  PreviewDragLeave="OnPreviewDragLeave" PreviewDrop="OnPreviewDrop">
  <Grid>
-  <Grid.RowDefinitions><RowDefinition Height="67"/><RowDefinition/><RowDefinition Height="38"/></Grid.RowDefinitions>
+  <Grid.RowDefinitions><RowDefinition Height="67"/><RowDefinition/></Grid.RowDefinitions>
   <Border Background="#CFFFFFFF" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
    <Grid Margin="28,0">
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -198,6 +198,5 @@
     </Grid>
    </Border>
   </Grid>
-  <TextBlock Grid.Row="2" Margin="30,0" Text="Powered By Kixha" Foreground="{StaticResource Muted}" FontSize="10.5" VerticalAlignment="Center"/>
  </Grid>
 </Window>

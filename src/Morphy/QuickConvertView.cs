@@ -87,9 +87,9 @@ internal sealed class QuickConvertView : Canvas
         {
             Margin = new Thickness(10, 0, 10, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            Height = 102
+            Height = 86
         };
-        foreach (var height in new[] { 32, 24, 16, 14, 16 })
+        foreach (var height in new[] { 32, 24, 16, 14 })
             hubContent.RowDefinitions.Add(new RowDefinition { Height = new GridLength(height) });
 
         sourceBadge = named
@@ -118,11 +118,6 @@ internal sealed class QuickConvertView : Canvas
         escape.HorizontalAlignment = HorizontalAlignment.Center;
         Grid.SetRow(escape, 3);
         hubContent.Children.Add(escape);
-        var brand = FormatVisuals.Text("Powered By Kixha", 8, FontWeights.Medium, View.Resource("Muted"));
-        brand.HorizontalAlignment = HorizontalAlignment.Center;
-        brand.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetRow(brand, 4);
-        hubContent.Children.Add(brand);
         hub.Child = hubContent;
         Place(hub, center.X - hubWidth / 2, center.Y - hubHeight / 2);
 

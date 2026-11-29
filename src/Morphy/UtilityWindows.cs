@@ -29,10 +29,6 @@ internal class UtilityWindow : Window
         Content = layout;
         layout.Children.Add(new TextBlock { Text = title, FontSize = 24, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 16) });
         var footer = new Grid { Margin = new Thickness(0, 12, 0, 0) };
-        footer.Children.Add(new TextBlock
-        {
-            Text = "Powered By Kixha", FontSize = 11, Foreground = View.Resource("Muted"), VerticalAlignment = VerticalAlignment.Center
-        });
         var close = View.Button("닫기", Close);
         close.IsCancel = true;
         close.HorizontalAlignment = HorizontalAlignment.Right;
