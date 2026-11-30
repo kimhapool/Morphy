@@ -24,7 +24,7 @@ internal sealed partial class Conversion
                     ConvertImage(input, pdf, "pdf", token);
                 }
                 else if (kind != Family.Pdf)
-                    pdf = await ConvertOffice(input, staging, kind, "pdf", token).ConfigureAwait(false);
+                    pdf = await ConvertOffice(input, staging, kind, "pdf", token, reportWarning).ConfigureAwait(false);
                 var editable = kind is Family.Sheet or Family.Data;
                 try
                 {

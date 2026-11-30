@@ -32,6 +32,11 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.FirstOrDefault() == MicrosoftOffice.WorkerCommand)
+        {
+            Shutdown(MicrosoftOffice.RunWorker(e.Args));
+            return;
+        }
         var convertPath = ShellRequests.Parse(e.Args);
         instance = new Mutex(true, "Local\\Kixha.Morphy.App.1", out var firstInstance);
         activation = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\Kixha.Morphy.Activate.1");
@@ -45,6 +50,7 @@ public partial class App : Application
         }
         State.Read();
         Engines.Refresh();
+        Engines.PreferMicrosoftOffice = State.PreferMicrosoftOffice;
         Queue = new WorkQueue(State, Engines);
         Queue.BatchFinished += ShowBatchResult;
         main = new MainWindow();
@@ -181,8 +187,8 @@ public partial class App : Application
             ? $"완료 {result.Completed}개 · 실패 {result.Failed}개"
             : result.Canceled > 0 ? $"완료 {result.Completed}개 · 취소 {result.Canceled}개"
             : $"{result.Completed}개 파일을 {result.Format.ToUpperInvariant()} 형식으로 변환했습니다.";
-        if (result.HasWarnings) message += "\n일부 결과는 표의 셀을 개별 편집하기 어려울 수 있습니다.";
-        Notify("Morphy", message, result.Failed > 0 || result.HasWarnings ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
+        if (result.Warning is not null) message += "\n" + result.Warning;
+        Notify("Morphy", message, result.Failed > 0 || result.Warning is not null ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
     }
 
     private void Notify(string title, string message, Forms.ToolTipIcon icon)
@@ -245,6 +251,7 @@ internal sealed class Store
         public bool GestureEnabled { get; set; } = true;
         public bool FileGestureAlt { get; set; }
         public bool AllSheets { get; set; }
+        public bool PreferMicrosoftOffice { get; set; } = true;
         public bool TextShelfEnabled { get; set; } = true;
         public ShelfShortcut TextShelfShortcut { get; set; }
         public ShelfBinding? CustomShelfBinding { get; set; }
@@ -255,6 +262,7 @@ internal sealed class Store
     public bool GestureEnabled { get => saved.GestureEnabled; set => saved.GestureEnabled = value; }
     public bool FileGestureAlt { get => saved.FileGestureAlt; set => saved.FileGestureAlt = value; }
     public bool AllSheets { get => saved.AllSheets; set => saved.AllSheets = value; }
+    public bool PreferMicrosoftOffice { get => saved.PreferMicrosoftOffice; set => saved.PreferMicrosoftOffice = value; }
     public bool TextShelfEnabled { get => saved.TextShelfEnabled; set => saved.TextShelfEnabled = value; }
     public ShelfBinding ShelfBinding
     {

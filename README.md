@@ -43,11 +43,25 @@ MSI로 설치하면 파일 한 개를 우클릭한 후 **Morphy로 변환**을 �
 | Excel 계열 | PDF, XLSX, ODS, CSV, HWP, HWPX, 페이지별 이미지. XLS·XLSX는 TSV 출력 지원 |
 | PowerPoint 계열 | PDF, PPTX, ODP, HWP, HWPX, 페이지별 이미지 |
 
-한글 변환 엔진 [rhwp 0.9.1](https://github.com/edwardkim/rhwp/releases/tag/v0.9.1)은 실행 파일에 포함됩니다. HWP·HWPX 간 변환과 PDF·이미지 저장은 한컴오피스 없이 로컬에서 동작합니다. 영상·오디오에는 **FFmpeg**, Office 파일을 열거나 DOCX·ODT·RTF로 저장할 때는 **LibreOffice 변환 엔진**이 필요합니다.
+한글 변환 엔진 [rhwp 0.9.1](https://github.com/edwardkim/rhwp/releases/tag/v0.9.1)은 실행 파일에 포함됩니다. HWP·HWPX 간 변환과 PDF·이미지 저장은 한컴오피스 없이 로컬에서 동작합니다. 영상·오디오에는 **FFmpeg**가 필요합니다.
 
 `XLS/XLSX → CSV·TSV`, `DOCX → TXT`, `CSV·TSV·JSON → XLSX`는 별도 엔진 설치 없이 동작합니다. 엑셀은 기본적으로 첫 시트를 사용하며, **설정 → 엑셀 시트 내보내기 → 모든 시트**를 고르면 시트를 원래 순서대로 개별 파일로 저장합니다. 결과에는 표시 서식과 저장된 수식 결과를 사용합니다. 수식 계산이나 재계산은 실행하지 않으며, 저장된 값이 없으면 해당 셀이 비어 있을 수 있습니다.
 
-내장 경로는 원본 64 MiB까지 처리합니다. 모든 시트 출력은 최대 500개 시트와 총 1,000만 셀을 지원합니다. 첫 시트 CSV 및 DOCX TXT는 내장 경로의 제한에 걸렸을 때 이미 준비된 Office 엔진이 있으면 해당 엔진을 사용할 수 있습니다. Word·Excel·PowerPoint 조판을 PDF나 이미지로 저장하려면 Office 엔진이 필요합니다.
+내장 표 내보내기는 원본 64 MiB까지 처리합니다. 모든 시트 출력은 최대 500개 시트와 총 1,000만 셀을 지원합니다. 첫 시트 CSV 및 DOCX TXT는 내장 경로의 제한에 걸렸을 때 이미 준비된 LibreOffice를 사용할 수 있습니다.
+
+### Word·Excel·PowerPoint PDF
+
+DOCX·XLSX·PPTX는 설치된 데스크톱 Word·Excel·PowerPoint의 PDF 내보내기를 우선 사용합니다. Morphy는 별도 변환 프로세스에서 임시 복사본을 읽기 전용으로 열고 매크로 실행을 제한합니다. 같은 Office 앱이 열려 있으면 Morphy가 해당 세션에 연결하지 않고 다른 사용 가능한 경로를 시도합니다. **설정 → Office PDF 처리**에서 Morphy 내장 엔진을 우선할 수도 있습니다.
+
+Morphy 내장 엔진은 파일의 구조를 읽고 텍스트, 표, 지원하는 이미지를 PDF 페이지에 직접 배치합니다. 한국어 텍스트는 검색·선택할 수 있습니다. 내장 경로로 변환하면 글꼴과 페이지 나눔이 원본과 달라질 수 있으며 결과에 이 경로를 표시합니다.
+
+| 입력 | 내장 PDF 범위 |
+| --- | --- |
+| DOCX | 본문, 제목, 기본 글자 서식, 단순 표. 머리말, 각주, 그림, 번호 목록, 병합 표는 Office 또는 LibreOffice 필요 |
+| XLSX | 보이는 시트의 값·표시 형식·저장된 수식 결과. 숨김, 그래프, 병합 셀, 사용자 지정 인쇄 영역은 Office 또는 LibreOffice 필요 |
+| PPTX | 위치가 명시된 기본 텍스트 상자와 PNG·JPEG 그림. 마스터 그래픽, 그래프, 회전 도형은 Office 또는 LibreOffice 필요 |
+
+페이지별 이미지 출력에도 같은 PDF 변환 경로를 사용합니다. 구형 DOC·XLS·PPT, ODF, DOCX·ODT·RTF 편집본 생성 등에는 기존 LibreOffice 경로를 사용합니다.
 
 이미 설치된 LibreOffice를 우선 사용합니다. 없으면 **설정 → Office 엔진 → 엔진 받기**로 공식 LibreOffice 26.8.3 Windows x64 패키지(약 376 MB)를 내려받습니다. SHA-256을 검증한 뒤 실행에 필요한 배포 파일을 `%LOCALAPPDATA%\Kixha\Morphy\engines\office-26.8.3`에 풉니다. 오피스 앱을 Windows에 등록하거나 기본 파일 연결을 바꾸지 않습니다. 압축을 푼 런타임에는 약 1.5 GiB의 공간이 필요합니다.
 
@@ -60,7 +74,7 @@ MSI로 설치하면 파일 한 개를 우클릭한 후 **Morphy로 변환**을 �
 [릴리즈](https://github.com/kimhapool/Morphy/releases)에서 MSI와 SHA-256을 확인할 수 있습니다. MSI에는 Authenticode 서명이 없습니다. PowerShell에서 다운로드한 파일의 SHA-256을 계산해 릴리즈의 값과 비교하세요.
 
 ```powershell
-Get-FileHash .\Morphy-0.1.4-x64.msi -Algorithm SHA256
+Get-FileHash .\Morphy-0.1.4.1-x64.msi -Algorithm SHA256
 ```
 
 [변경 사항](CHANGELOG.md)과 [보안 제보 안내](SECURITY.md)를 확인하세요. 빠른 변환의 Ctrl 드래그 동작은 [Filee](https://filee.sh/)에서 영감을 받았습니다.
@@ -78,11 +92,11 @@ MSI를 만드는 경우 WiX 5.0.2를 설치하고 아래 명령을 실행합니�
 ```powershell
 dotnet tool install --global wix --version 5.0.2
 Push-Location .\installer
-wix build .\Morphy.wxs -arch x64 -d Version=0.1.6 -d "PublishDir=$((Resolve-Path ..\publish).Path)" -o ..\publish\Morphy-0.1.4-x64.msi
+wix build .\Morphy.wxs -arch x64 -d Version=0.1.7 -d "PublishDir=$((Resolve-Path ..\publish).Path)" -o ..\publish\Morphy-0.1.4.1-x64.msi
 Pop-Location
 ```
 
-앱과 GitHub 릴리즈 버전은 `0.1.4`입니다. 이전 MSI의 내부 버전 `0.1.5`에서 업그레이드할 수 있도록 이 패키지의 Windows Installer 내부 버전은 `0.1.6`입니다.
+앱과 GitHub 릴리즈 버전은 `0.1.4.1`입니다. 이전 MSI의 내부 버전 `0.1.6`에서 업그레이드할 수 있도록 이 패키지의 Windows Installer 내부 버전은 `0.1.7`입니다.
 
 첫 빌드에서 rhwp Windows 배포 ZIP을 내려받고 SHA-256을 검증합니다. 압축에 포함된 rhwp 라이선스와 고지문은 첫 한글 변환 시 `%LOCALAPPDATA%\Kixha\Morphy\engines\rhwp-0.9.1`에 엔진과 함께 풀립니다. 이미지 엔진과 .NET 런타임 관련 [고지문](src/Morphy/THIRD-PARTY-NOTICES.txt)은 앱의 설정에서도 열 수 있습니다.
 

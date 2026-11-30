@@ -16,7 +16,7 @@ internal sealed class WorkItem(string path)
     public bool IsActive => Status is WorkStatus.Waiting or WorkStatus.Running;
 }
 
-internal sealed record BatchResult(string Format, int Completed, int Failed, int Canceled, bool HasWarnings, bool FromOverlay);
+internal sealed record BatchResult(string Format, int Completed, int Failed, int Canceled, string? Warning, bool FromOverlay);
 
 internal sealed class WorkQueue(Store store, Engines engines)
 {
@@ -161,7 +161,7 @@ internal sealed class WorkQueue(Store store, Engines engines)
                         string? warning = null;
                         item.Outputs = await Task.Run(() =>
                             conversion.RunWithOptionsAsync(item.Path, batch.Target, batch.OutputFolder, batch.AllSheets,
-                                itemSource.Token, message => warning = message),
+                                itemSource.Token, message => warning = warning is null ? message : warning + "\n" + message),
                             itemSource.Token);
                         item.Warning = warning;
                         item.Status = WorkStatus.Complete;
@@ -183,8 +183,8 @@ internal sealed class WorkQueue(Store store, Engines engines)
                 Message = failed > 0 || canceled > 0
                     ? $"완료 {completed}개 · 실패 {failed}개 · 취소 {canceled}개"
                     : $"{completed}개 파일 변환 완료";
-                var hasWarnings = batch.Items.Any(item => item.Status == WorkStatus.Complete && item.Warning is not null);
-                BatchFinished?.Invoke(new BatchResult(batch.Target, completed, failed, canceled, hasWarnings, batch.FromOverlay));
+                var batchWarning = batch.Items.FirstOrDefault(item => item.Status == WorkStatus.Complete && item.Warning is not null)?.Warning;
+                BatchFinished?.Invoke(new BatchResult(batch.Target, completed, failed, canceled, batchWarning, batch.FromOverlay));
             }
         }
         finally

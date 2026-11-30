@@ -114,8 +114,8 @@ public partial class MainWindow : Window
         var ready = Formats.Common(paths, Application.Engines);
         var all = Formats.Common(paths, Application.Engines, onlyReady: false);
         var commonKeys = all.Select(format => format.Key).ToHashSet();
-        var needed = paths.SelectMany(Formats.For)
-            .Where(format => commonKeys.Contains(format.Key) && !Application.Engines.IsReady(format.Engine))
+        var needed = paths.SelectMany(path => Formats.For(path)
+                .Where(format => commonKeys.Contains(format.Key) && !Application.Engines.IsReady(format, path)))
             .Select(format => Engines.DisplayName(format.Engine)).Distinct().ToArray();
         var signature = string.Join('|', ready.Select(format => format.Key));
         if (signature != formatsInView)
@@ -244,7 +244,7 @@ public partial class MainWindow : Window
         {
             text.Children.Add(new TextBlock
             {
-                Text = item.Warning is not null ? status + " · 페이지 모양 유지" : status,
+                Text = item.Warning is not null ? status + " · 세부 안내" : status,
                 ToolTip = item.Warning,
                 FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis,
                 Foreground = View.Resource(item.Status == WorkStatus.Complete ? "AccentInk" : "Muted"), Margin = new Thickness(0, 2, 0, 0)

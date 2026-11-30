@@ -30,7 +30,7 @@ internal sealed partial class Conversion(Engines engines)
     {
         var format = Formats.For(input).FirstOrDefault(choice => choice.Key == target)
             ?? throw new InvalidOperationException("이 파일에 사용할 수 없는 변환 형식입니다.");
-        if (!engines.IsReady(format.Engine)) throw new IOException($"{format.Label} 변환에는 {Engines.DisplayName(format.Engine)}이 필요합니다. Morphy 설정에서 준비할 수 있습니다.");
+        if (!engines.IsReady(format, input)) throw new IOException($"{format.Label} 변환에는 {Engines.DisplayName(format.Engine)}이 필요합니다. Morphy 설정에서 준비할 수 있습니다.");
         var folder = outputFolder ?? Path.GetDirectoryName(input) ?? throw new IOException("저장 위치를 찾을 수 없습니다.");
         if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("저장 폴더를 찾을 수 없습니다.");
         var staging = Path.Combine(folder, $".morphy-{Guid.NewGuid():N}");
@@ -59,10 +59,10 @@ internal sealed partial class Conversion(Engines engines)
             {
                 if (Formats.IsPageImage(target))
                 {
-                    var pdf = await ConvertOffice(input, staging, kind, "pdf", token).ConfigureAwait(false);
+                    var pdf = await ConvertOffice(input, staging, kind, "pdf", token, reportWarning).ConfigureAwait(false);
                     results = await RenderPdf(pdf, staging, target, token).ConfigureAwait(false);
                 }
-                else results = [await ConvertOffice(input, staging, kind, target, token).ConfigureAwait(false)];
+                else results = [await ConvertOffice(input, staging, kind, target, token, reportWarning).ConfigureAwait(false)];
             }
             else if (kind == Family.Pdf)
                 results = await RenderPdf(input, staging, target, token).ConfigureAwait(false);
@@ -257,8 +257,48 @@ internal sealed partial class Conversion(Engines engines)
         return Engines.RunAsync(engines.Ffmpeg!, args, token);
     }
 
-    private async Task<string> ConvertOffice(string input, string staging, Family kind, string target, CancellationToken token)
+    private async Task<string> ConvertOffice(string input, string staging, Family kind, string target, CancellationToken token,
+        Action<string>? reportWarning = null)
     {
+        if (target == "pdf" && OfficePdf.Supports(input))
+        {
+            var pdf = Path.Combine(staging, "office-render.pdf");
+            string? officeFailure = null;
+            var hasOffice = engines.HasMicrosoftOffice(input);
+            var tryOfficeFirst = hasOffice && engines.PreferMicrosoftOffice;
+            if (tryOfficeFirst && await TryOffice().ConfigureAwait(false)) return pdf;
+            try
+            {
+                OfficePdf.Write(input, pdf, token);
+                reportWarning?.Invoke("Morphy 내장 PDF 엔진으로 저장했습니다. 원본과 서식이나 페이지 나눔이 다를 수 있습니다.");
+                return pdf;
+            }
+            catch (OfficeLayoutException error)
+            {
+                if (hasOffice && !tryOfficeFirst && await TryOffice().ConfigureAwait(false)) return pdf;
+                if (engines.LibreOffice is null)
+                    throw new OfficeLayoutException(string.Join("\n", new[] { officeFailure, error.Message,
+                        "원본 조판이 필요하면 Microsoft Office에서 직접 내보내거나 Morphy 설정에서 LibreOffice를 준비하세요." }
+                        .Where(message => message is not null)));
+                if (officeFailure is not null) reportWarning?.Invoke("Microsoft Office에서 저장할 수 없어 LibreOffice로 처리했습니다.");
+            }
+
+            async Task<bool> TryOffice()
+            {
+                try
+                {
+                    await MicrosoftOffice.ExportPdfAsync(input, pdf, token).ConfigureAwait(false);
+                    ValidateOutput(pdf, "pdf");
+                    return true;
+                }
+                catch (IOException error)
+                {
+                    officeFailure = error.Message;
+                    File.Delete(pdf);
+                    return false;
+                }
+            }
+        }
         var filter = target switch
         {
             "pdf" when kind is Family.Sheet or Family.Data => "pdf:calc_pdf_Export",

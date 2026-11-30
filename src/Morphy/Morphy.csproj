@@ -12,7 +12,7 @@
     <ApplicationIcon>Switch.ico</ApplicationIcon>
     <AssemblyName>Morphy</AssemblyName>
     <Product>Morphy</Product>
-    <Version>0.1.4</Version>
+    <Version>0.1.4.1</Version>
     <RhwpArchive Condition="'$(RhwpArchive)' == ''">$(MSBuildProjectDirectory)\obj\engines\rhwp-v0.9.1-windows-x86_64.zip</RhwpArchive>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
@@ -27,6 +27,7 @@
     <PackageReference Include="Magick.NET-Q8-x64" Version="15.0.0" />
     <PackageReference Include="ExcelDataReader" Version="3.9.0" />
     <PackageReference Include="ExcelNumberFormat" Version="1.1.0" />
+    <PackageReference Include="PDFsharp-WPF" Version="6.2.4" />
     <Resource Include="Switch.ico" />
     <Resource Include="THIRD-PARTY-NOTICES.txt" />
     <EmbeddedResource Include="$(RhwpArchive)" LogicalName="Morphy.Rhwp.zip" />

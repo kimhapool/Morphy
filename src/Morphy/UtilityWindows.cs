@@ -199,10 +199,21 @@ internal sealed class SettingsWindow : UtilityWindow
 
     private void AddOfficeEngine()
     {
+        if (app.Engines.InstalledOffice.Count > 0)
+        {
+            var office = CreateRow("Office PDF 처리", string.Join(" · ", app.Engines.InstalledOffice.Select(item => item.DisplayName)));
+            AddRight(office, View.Button(app.State.PreferMicrosoftOffice ? "Microsoft Office 우선" : "Morphy 내장 우선", () =>
+            {
+                app.State.PreferMicrosoftOffice = !app.State.PreferMicrosoftOffice;
+                app.Engines.PreferMicrosoftOffice = app.State.PreferMicrosoftOffice;
+                app.State.Save();
+                Render();
+            }));
+        }
         var executable = app.Engines.LibreOffice;
-        var detail = executable is null ? "Word · Excel · PowerPoint / 공식 패키지 약 376 MB"
-            : $"Word · Excel · PowerPoint / {FileVersionInfo.GetVersionInfo(executable).ProductVersion}";
-        var row = CreateRow("Office 엔진", detail);
+        var detail = executable is null ? "구형·복잡한 문서 / 공식 패키지 약 376 MB"
+            : FileVersionInfo.GetVersionInfo(executable).ProductVersion;
+        var row = CreateRow("LibreOffice · 선택 사항", detail);
         row.ToolTip = executable ?? OfficeEngine.SourcePage;
         if (executable is not null)
         {

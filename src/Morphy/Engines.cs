@@ -9,6 +9,9 @@ internal sealed class Engines
 {
     public string? Ffmpeg { get; private set; }
     public string? LibreOffice { get; private set; }
+    private MicrosoftOffice.Application[] microsoftOffice = [];
+    public IReadOnlyList<MicrosoftOffice.Application> InstalledOffice => microsoftOffice;
+    public bool PreferMicrosoftOffice { get; set; } = true;
 
     public void Refresh()
     {
@@ -21,6 +24,7 @@ internal sealed class Engines
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "LibreOffice", "program", "soffice.exe"));
         var localOffice = OfficeEngine.Executable(OfficeEngine.Root);
         if (LibreOffice is null && File.Exists(localOffice)) LibreOffice = localOffice;
+        microsoftOffice = MicrosoftOffice.Applications.Where(MicrosoftOffice.IsRegistered).ToArray();
     }
 
     public static string DisplayName(Engine engine) => engine switch
@@ -36,6 +40,13 @@ internal sealed class Engines
         Engine.LibreOffice or Engine.RhwpWithLibreOffice => LibreOffice is not null,
         _ => true
     };
+
+    public bool IsReady(Format format, string input) => IsReady(format.Engine) ||
+        ((format.Engine is Engine.LibreOffice or Engine.RhwpWithLibreOffice) &&
+         (format.Key is "pdf" or "hwp" or "hwpx" || Formats.IsPageImage(format.Key)) &&
+         OfficePdf.Supports(input));
+
+    public bool HasMicrosoftOffice(string input) => MicrosoftOffice.For(input) is { } app && microsoftOffice.Contains(app);
 
     private static string? Find(string name, params string[] direct)
     {

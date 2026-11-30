@@ -130,13 +130,13 @@ internal static class Formats
     public static Format[] Common(IReadOnlyList<string> files, Engines engines, bool onlyReady = true)
     {
         if (files.Count == 0) return [];
-        var common = For(files[0]).Where(format => !onlyReady || engines.IsReady(format.Engine)).ToList();
+        var common = For(files[0]).Where(format => !onlyReady || engines.IsReady(format, files[0])).ToList();
         foreach (var file in files.Skip(1))
         {
             if (common.Count == 0) break;
             var choices = For(file);
             common.RemoveAll(format => !choices.Any(choice =>
-                choice.Key == format.Key && (!onlyReady || engines.IsReady(choice.Engine))));
+                choice.Key == format.Key && (!onlyReady || engines.IsReady(choice, file))));
         }
         return common.ToArray();
     }

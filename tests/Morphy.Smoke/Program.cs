@@ -77,6 +77,35 @@ Check(binding.IsValid && binding.Label == "Ctrl+Shift+M", "Custom hotkey");
 Check(!new ShelfBinding(4, 0x57).IsValid && !new ShelfBinding(2, 0x7b).IsValid, "Reserved/invalid hotkey");
 Console.WriteLine("PASS shortcut validation");
 
+await OfficePdfSmoke.RunAsync(folder, output, conversion);
+
+if (args.Length is 2 or 3)
+{
+    var samples = Path.GetFullPath(args[0]);
+    var exports = Directory.CreateDirectory(args[1]).FullName;
+    var useInstalledOffice = args.Length == 3 && args[2] == "--installed-office";
+    var external = new Engines();
+    if (useInstalledOffice) external.Refresh();
+    var sampleConversion = new Conversion(external);
+    foreach (var path in Directory.EnumerateFiles(samples).Where(OfficePdf.Supports))
+    {
+        try
+        {
+            if (useInstalledOffice && !external.HasMicrosoftOffice(path))
+                throw new IOException($"Local Microsoft Office not registered for {Path.GetFileName(path)}");
+            var results = await Task.Run(() => sampleConversion.RunAsync(path, "pdf", exports, CancellationToken.None));
+            using var samplePdf = PdfSharp.Pdf.IO.PdfReader.Open(results.Single(), PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+            if (useInstalledOffice && !samplePdf.Info.Creator.Contains("Microsoft", StringComparison.OrdinalIgnoreCase))
+                throw new IOException($"Local Microsoft Office was bypassed: {Path.GetFileName(path)} ({samplePdf.Info.Creator})");
+            Console.WriteLine($"PASS {Path.GetFileName(path)}: {results.Single()}");
+        }
+        catch (OfficeLayoutException error) when (!useInstalledOffice && Path.GetFileName(path) is "머리말.docx" or "숨긴 데이터.xlsx")
+        {
+            Console.WriteLine($"PASS expected refusal {Path.GetFileName(path)}: {error.Message.Split('\n')[0]}");
+        }
+    }
+}
+
 Task<string[]> Convert(string input, string target) =>
     conversion.RunAsync(input, target, output, CancellationToken.None);
 

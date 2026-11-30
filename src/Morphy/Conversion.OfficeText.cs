@@ -62,25 +62,25 @@ internal sealed partial class Conversion
             while (book.Read())
             {
                 token.ThrowIfCancellationRequested();
-                WriteRow(writer, Enumerable.Range(0, book.FieldCount).Select(ReadCell), separator);
+                WriteRow(writer, Enumerable.Range(0, book.FieldCount).Select(column => FormattedSpreadsheetCell(book, column, formats)), separator);
             }
             results.Add(path);
         } while (allSheets && book.NextResult());
         return results.ToArray();
+    }
 
-        string ReadCell(int column)
+    internal static string FormattedSpreadsheetCell(IExcelDataReader book, int column, Dictionary<string, NumberFormat> formats)
+    {
+        var value = book.GetValue(column);
+        if (value is null or DBNull) return "";
+        if (value is string text) return text;
+        var pattern = book.GetNumberFormatString(column);
+        if (!string.IsNullOrEmpty(pattern) && !pattern.Equals("General", StringComparison.OrdinalIgnoreCase))
         {
-            var value = book.GetValue(column);
-            if (value is null or DBNull) return "";
-            if (value is string text) return text;
-            var pattern = book.GetNumberFormatString(column);
-            if (!string.IsNullOrEmpty(pattern) && !pattern.Equals("General", StringComparison.OrdinalIgnoreCase))
-            {
-                if (!formats.TryGetValue(pattern, out var format)) formats[pattern] = format = new NumberFormat(pattern);
-                if (format.IsValid) return format.Format(value, CultureInfo.InvariantCulture);
-            }
-            return Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+            if (!formats.TryGetValue(pattern, out var format)) formats[pattern] = format = new NumberFormat(pattern);
+            if (format.IsValid) return format.Format(value, CultureInfo.InvariantCulture);
         }
+        return Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
     }
 
     private static void ExtractDocxText(ZipArchive zip, string output, CancellationToken token)
