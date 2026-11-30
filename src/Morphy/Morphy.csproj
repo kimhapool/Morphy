@@ -12,7 +12,7 @@
     <ApplicationIcon>Switch.ico</ApplicationIcon>
     <AssemblyName>Morphy</AssemblyName>
     <Product>Morphy</Product>
-    <Version>0.1.4.1</Version>
+    <Version>0.2.0</Version>
     <RhwpArchive Condition="'$(RhwpArchive)' == ''">$(MSBuildProjectDirectory)\obj\engines\rhwp-v0.9.1-windows-x86_64.zip</RhwpArchive>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>

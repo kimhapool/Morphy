@@ -1,6 +1,6 @@
 # 변경 사항
 
-## 0.1.4.1
+## 0.2.0
 
 - DOCX·XLSX·PPTX의 PDF·페이지 이미지 변환 시 설치된 Word·Excel·PowerPoint를 우선 사용할 수 있습니다.
 - Morphy 내장 엔진은 지원되는 Office 파일을 HWPX 중간 변환 없이 검색 가능한 PDF로 직접 저장합니다.
