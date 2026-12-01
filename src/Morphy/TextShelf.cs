@@ -33,6 +33,7 @@ internal sealed class TextShelf : IDisposable
     };
     private readonly Grid targetGlyphs;
     private readonly Grid shelfContent = new();
+    private readonly Border shelfFrame;
     private readonly List<string> saved;
     private readonly string storePath;
     private readonly DispatcherTimer timer;
@@ -42,6 +43,9 @@ internal sealed class TextShelf : IDisposable
     private bool candidate;
     private int registeredHotkey;
     private ShelfBinding activeBinding;
+    private ContextMenu? shelfMenu;
+    private bool watchingShelfClicks;
+    private bool shelfDialogOpen;
     private bool outgoingDrag;
     private bool stopped;
     private long releasedAt;
@@ -74,7 +78,7 @@ internal sealed class TextShelf : IDisposable
         target.PreviewDragLeave += (_, _) => SetTargetState(false);
 
         shelf = CreateWindow("Morphy 텍스트 보관함", true);
-        var shelfFrame = Frame(shelfContent);
+        shelfFrame = Frame(shelfContent);
         shelf.Content = shelfFrame;
         shelfMotion = new CapsuleMotion(shelf, shelfFrame, interactive: true);
         shelf.PreviewKeyDown += (_, e) =>
@@ -87,7 +91,7 @@ internal sealed class TextShelf : IDisposable
             }
             switch (e.Key)
             {
-                case Key.Escape: shelfMotion.Close(); break;
+                case Key.Escape: CloseShelf(); break;
                 case Key.Left: Navigate(-1); break;
                 case Key.Right: Navigate(1); break;
                 default: return;
@@ -100,6 +104,12 @@ internal sealed class TextShelf : IDisposable
             Navigate(-Math.Sign(e.Delta));
             e.Handled = true;
         };
+        shelf.Deactivated += (_, _) => shelf.Dispatcher.BeginInvoke(() =>
+        {
+            if (shelfMotion.IsOpen && !shelf.IsActive && !watchingShelfClicks &&
+                !shelfDialogOpen && !outgoingDrag && shelfMenu?.IsOpen != true)
+                CloseShelf();
+        });
         hotkeySource = HwndSource.FromHwnd(new WindowInteropHelper(shelf).EnsureHandle())!;
         hotkeySource.AddHook(HandleMessage);
         timer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(20) };
@@ -151,13 +161,28 @@ internal sealed class TextShelf : IDisposable
 
     public void Toggle()
     {
-        if (stopped || outgoingDrag) return;
-        if (shelfMotion.IsOpen) { shelfMotion.Close(); return; }
+        if (stopped || outgoingDrag || shelfDialogOpen) return;
+        if (shelfMotion.IsOpen) { CloseShelf(); return; }
         if (!NativeDrag.GetCursorPos(out var cursor)) return;
         var area = NativeDrag.WorkArea(cursor, out var scale);
         targetMotion.Close(immediate: true);
         shelfMotion.Open(area, scale);
+        watchingShelfClicks = ShelfPointerInput.Start(hotkeySource.Handle);
         shelf.Activate();
+    }
+
+    private void StopWatchingShelfClicks()
+    {
+        if (!watchingShelfClicks) return;
+        ShelfPointerInput.Stop();
+        watchingShelfClicks = false;
+    }
+
+    private void CloseShelf(bool immediate = false)
+    {
+        StopWatchingShelfClicks();
+        shelfMotion.Close(immediate);
+        if (shelfMenu is { IsOpen: true } menu) menu.IsOpen = false;
     }
 
     private nint HandleMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
@@ -167,7 +192,34 @@ internal sealed class TextShelf : IDisposable
             shelf.Dispatcher.BeginInvoke(Toggle);
             handled = true;
         }
+        else if (message == ShelfPointerInput.Message && watchingShelfClicks && !outgoingDrag &&
+            ShelfPointerInput.IsButtonDown(lParam) && NativeDrag.GetCursorPos(out var cursor))
+        {
+            HandleShelfPress(new Point(cursor.X, cursor.Y));
+        }
         return 0;
+    }
+
+    private void HandleShelfPress(Point screenPoint)
+    {
+        if (ContainsPoint(shelfFrame, screenPoint) || ContainsPoint(shelfMenu, screenPoint)) return;
+        CloseShelf();
+    }
+
+    private static bool ContainsPoint(FrameworkElement? element, Point screenPoint) =>
+        element is { IsVisible: true } && PresentationSource.FromVisual(element) is not null &&
+        element.InputHitTest(element.PointFromScreen(screenPoint)) is not null;
+
+    private bool? ShowShelfDialog(Func<bool?> show)
+    {
+        shelfDialogOpen = true;
+        StopWatchingShelfClicks();
+        try { return show(); }
+        finally
+        {
+            shelfDialogOpen = false;
+            if (shelfMotion.IsOpen && !stopped) watchingShelfClicks = ShelfPointerInput.Start(hotkeySource.Handle);
+        }
     }
 
     private void Poll()
@@ -453,7 +505,10 @@ internal sealed class TextShelf : IDisposable
         {
             if (Save(saved.Where(value => value != text).ToArray())) Redraw();
         };
-        item.ContextMenu = new ContextMenu();
+        var menu = new ContextMenu();
+        menu.Opened += (_, _) => shelfMenu = menu;
+        menu.Closed += (_, _) => { if (shelfMenu == menu) shelfMenu = null; };
+        item.ContextMenu = menu;
         var copy = new MenuItem { Header = "복사" };
         copy.Click += (_, _) =>
         {
@@ -467,7 +522,7 @@ internal sealed class TextShelf : IDisposable
             {
                 FileName = "Morphy", DefaultExt = ".txt", Filter = "텍스트 파일|*.txt", AddExtension = true
             };
-            if (dialog.ShowDialog(shelf) != true) return;
+            if (ShowShelfDialog(() => dialog.ShowDialog(shelf)) != true) return;
             try { File.WriteAllText(dialog.FileName, text); }
             catch (Exception error) when (StorageError(error)) { SaveFailed?.Invoke("텍스트 파일을 저장하지 못했습니다."); }
         };
@@ -487,7 +542,7 @@ internal sealed class TextShelf : IDisposable
     {
         if (saved.Count == 0 || !shelf.IsVisible) return;
         var window = new ShelfSearchWindow(shelf, saved.ToArray());
-        if (window.ShowDialog() != true || window.SelectedText is not { } text) return;
+        if (ShowShelfDialog(window.ShowDialog) != true || window.SelectedText is not { } text) return;
         selected = saved.IndexOf(text);
         Redraw();
     }
@@ -586,6 +641,7 @@ internal sealed class TextShelf : IDisposable
     {
         SetEnabled(false);
         stopped = true;
+        CloseShelf(immediate: true);
         hotkeySource.RemoveHook(HandleMessage);
         target.Close();
         shelf.Close();
