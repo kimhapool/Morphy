@@ -8,6 +8,7 @@ namespace Morphy;
 internal class UtilityWindow : Window
 {
     private readonly Grid layout;
+    protected Grid Footer { get; } = new() { Margin = new Thickness(0, 12, 0, 0) };
 
     public UtilityWindow(Window? owner, string title, double width, double height)
     {
@@ -19,8 +20,9 @@ internal class UtilityWindow : Window
         ShowInTaskbar = false;
         Width = width;
         Height = height;
-        Background = View.Resource("Canvas");
-        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI, Malgun Gothic");
+        Background = View.Resource("WindowSurface");
+        Resources.Add(typeof(System.Windows.Controls.Primitives.ScrollBar), App.Instance.FindResource("CompactScrollBar"));
+        FontFamily = new FontFamily("Segoe UI Variable Text, Noto Sans KR, Malgun Gothic");
         UseLayoutRounding = true;
         layout = new Grid { Margin = new Thickness(23, 16, 23, 15) };
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -28,7 +30,7 @@ internal class UtilityWindow : Window
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Content = layout;
         layout.Children.Add(new TextBlock { Text = title, FontSize = 24, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 16) });
-        var footer = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+        var footer = Footer;
         var close = View.Button("닫기", Close);
         close.IsCancel = true;
         close.HorizontalAlignment = HorizontalAlignment.Right;
@@ -60,6 +62,11 @@ internal sealed class SettingsWindow : UtilityWindow
 
     public SettingsWindow(Window owner) : base(owner, "설정", 535, 530)
     {
+        Footer.Children.Add(new TextBlock
+        {
+            Text = "Powered By Kixha's R.Q.H", FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left, Foreground = View.Resource("Muted")
+        });
         SetBody(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         Closed += (_, _) => officePreparation?.Cancel();
         app.Engines.Refresh();
@@ -299,8 +306,8 @@ internal sealed class SettingsWindow : UtilityWindow
         grid.Children.Add(text);
         body.Children.Add(new Border
         {
-            CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1), BorderBrush = View.Resource("Line"),
-            Background = View.Resource("Surface"), Padding = new Thickness(11, 4, 7, 4),
+            CornerRadius = new CornerRadius(13), BorderThickness = new Thickness(1), BorderBrush = View.Resource("Line"),
+            Background = View.Resource("Glass"), Padding = new Thickness(11, 4, 7, 4),
             Margin = new Thickness(0, 0, 6, 6), MinHeight = 53, Child = grid
         });
         return grid;
@@ -412,8 +419,8 @@ internal sealed class HistoryWindow : UtilityWindow
             row.Children.Add(names);
             rows.Children.Add(new Border
             {
-                Child = row, Padding = new Thickness(11, 5, 6, 5), CornerRadius = new CornerRadius(9),
-                BorderThickness = new Thickness(1), BorderBrush = View.Resource("Line"), Background = View.Resource("Surface"),
+                Child = row, Padding = new Thickness(11, 5, 6, 5), CornerRadius = new CornerRadius(13),
+                BorderThickness = new Thickness(1), BorderBrush = View.Resource("Line"), Background = View.Resource("Glass"),
                 Margin = new Thickness(0, 0, 6, 6)
             });
         }

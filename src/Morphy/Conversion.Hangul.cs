@@ -9,7 +9,7 @@ internal sealed partial class Conversion
     private static readonly Regex TrailingNumber = new(@"(\d+)$", RegexOptions.CultureInvariant);
 
     private async Task<string[]> ConvertHangul(string input, string staging, string output, Family kind,
-        string target, CancellationToken token, Action<string>? reportWarning)
+        string target, CancellationToken token, Action<string>? reportWarning, Action<int>? progress)
     {
         if (target is "hwp" or "hwpx")
         {
@@ -25,6 +25,7 @@ internal sealed partial class Conversion
                 }
                 else if (kind != Family.Pdf)
                     pdf = await ConvertOffice(input, staging, kind, "pdf", token, reportWarning).ConfigureAwait(false);
+                progress?.Invoke(45);
                 var editable = kind is Family.Sheet or Family.Data;
                 try
                 {
@@ -48,11 +49,13 @@ internal sealed partial class Conversion
         {
             source = Path.Combine(staging, "editable.hwpx");
             await ImportPdf(input, source, staging, token, editable: true).ConfigureAwait(false);
+            progress?.Invoke(40);
         }
 
         if (target == "pdf")
         {
-            await Rhwp.RunAsync(staging, ["export-pdf", source, "-o", output], token).ConfigureAwait(false);
+            await Rhwp.RunAsync(staging, ["export-pdf", source, "-o", output], token,
+                (done, _) => progress?.Invoke(done == 0 ? 30 : 88)).ConfigureAwait(false);
             return [output];
         }
         if (target == "svg" || Formats.IsPageImage(target))
@@ -61,25 +64,36 @@ internal sealed partial class Conversion
             var pages = Path.Combine(staging, "pages");
             var args = vector ? new[] { "export-svg", source, "-o", pages }
                 : ["export-png", source, "-o", pages, "--profile", "print", "--dpi", "216"];
-            await Rhwp.RunAsync(staging, args, token).ConfigureAwait(false);
+            var finalRender = target is "svg" or "png" ? 89 : 60;
+            await Rhwp.RunAsync(staging, args, token, (done, total) =>
+                progress?.Invoke(15 + (int)((long)(finalRender - 15) * done / total))).ConfigureAwait(false);
             var files = ListOutputs(pages, vector ? "svg" : "png");
             if (files.Length > 500) throw new IOException("최대 500페이지까지 이미지로 저장할 수 있습니다.");
             if (target is "svg" or "png") return files;
-            var results = new List<string>();
-            for (var index = 0; index < files.Length; index++)
+            var results = new string[files.Length];
+            var completed = 0;
+            var options = new ParallelOptions
             {
-                token.ThrowIfCancellationRequested();
+                CancellationToken = token,
+                MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 3)
+            };
+            // Encode independent pages concurrently, preserving page order and the original print resolution.
+            await Parallel.ForEachAsync(Enumerable.Range(0, files.Length), options, (index, ct) =>
+            {
                 var page = Path.Combine(staging, $"{index + 1:000}.{target}");
-                ConvertImage(files[index], page, target, token);
-                results.Add(page);
-            }
-            return results.ToArray();
+                ConvertImage(files[index], page, target, ct);
+                results[index] = page;
+                progress?.Invoke(60 + 29 * Interlocked.Increment(ref completed) / files.Length);
+                return ValueTask.CompletedTask;
+            }).ConfigureAwait(false);
+            return results;
         }
 
         if (target is "txt" or "md")
         {
             var textPages = Path.Combine(staging, "text");
-            await Rhwp.RunAsync(staging, [target == "txt" ? "export-text" : "export-markdown", source, "-o", textPages], token)
+            await Rhwp.RunAsync(staging, [target == "txt" ? "export-text" : "export-markdown", source, "-o", textPages], token,
+                (done, total) => progress?.Invoke(45 + (int)(35L * done / total)))
                 .ConfigureAwait(false);
             var files = ListOutputs(textPages, target);
             if (files.Length == 0) throw new IOException("문서에서 텍스트 페이지를 읽을 수 없습니다.");
@@ -96,6 +110,7 @@ internal sealed partial class Conversion
         {
             var tables = Path.Combine(staging, "tables");
             await Rhwp.RunAsync(staging, ["table-to-csv", source, "-o", tables, "--bom"], token).ConfigureAwait(false);
+            progress?.Invoke(65);
             var files = ListOutputs(tables, "csv");
             if (files.Length == 0) throw new IOException("문서에서 내보낼 수 있는 표가 없습니다. PDF는 인식된 표가 있어야 합니다.");
             if (target == "csv") return files;
@@ -120,6 +135,7 @@ internal sealed partial class Conversion
         }
         var html = target == "html" ? output : Path.Combine(staging, "editable.html");
         HwpxHtml.Write(source, html, embedImages: target == "html", token);
+        progress?.Invoke(60);
         if (target == "html") return [output];
         return [await ConvertOffice(html, staging, Family.Document, target, token).ConfigureAwait(false)];
     }

@@ -11,6 +11,7 @@ internal sealed class WorkItem(string path)
     public string? Warning { get; set; }
     public string? OutputFolder { get; set; }
     public bool AllSheets { get; set; }
+    public int Percent { get; set; }
     public string[] Outputs { get; set; } = [];
     public bool CanConvert => Status is WorkStatus.Ready or WorkStatus.Failed or WorkStatus.Canceled;
     public bool IsActive => Status is WorkStatus.Waiting or WorkStatus.Running;
@@ -24,11 +25,11 @@ internal sealed class WorkQueue(Store store, Engines engines)
     private readonly Queue<Batch> pending = new();
     private readonly Conversion conversion = new(engines);
     private CancellationTokenSource? cancellation;
-    private CancellationTokenSource? itemCancellation;
-    private WorkItem? currentItem;
+    private readonly Dictionary<WorkItem, CancellationTokenSource> running = [];
     private bool draining;
     public List<WorkItem> Items { get; } = [];
     public event Action? Changed;
+    public event Action? ProgressChanged;
     public event Action<BatchResult>? BatchFinished;
     public bool IsBusy => draining;
     public bool IsCanceling => cancellation?.IsCancellationRequested == true;
@@ -36,6 +37,9 @@ internal sealed class WorkQueue(Store store, Engines engines)
     public string? Message { get; private set; }
     public int Processed { get; private set; }
     public int Scheduled { get; private set; }
+    public int Percent => Scheduled == 0 ? 0 : (int)((100L * Processed + running.Keys.Sum(item => item.Percent)) / Scheduled);
+    public WorkItem? Current => running.Keys.FirstOrDefault();
+    public bool FromOverlay { get; private set; }
 
     public void Add(IEnumerable<string> paths)
     {
@@ -103,6 +107,7 @@ internal sealed class WorkQueue(Store store, Engines engines)
         foreach (var item in batch.Items)
         {
             item.Status = WorkStatus.Waiting;
+            item.Percent = 0;
             item.Format = batch.Target;
             item.OutputFolder = batch.OutputFolder;
             item.AllSheets = batch.AllSheets;
@@ -136,8 +141,57 @@ internal sealed class WorkQueue(Store store, Engines engines)
             item.Status = WorkStatus.Canceled;
             Processed++;
         }
-        else if (item == currentItem) itemCancellation?.Cancel();
+        else if (running.TryGetValue(item, out var source)) source.Cancel();
         Changed?.Invoke();
+    }
+
+    private async Task ConvertItem(WorkItem item, Batch batch, CancellationToken token)
+    {
+        if (item.Status == WorkStatus.Canceled) return;
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(token);
+        running.Add(item, source);
+        try
+        {
+            source.Token.ThrowIfCancellationRequested();
+            item.Status = WorkStatus.Running;
+            Changed?.Invoke();
+            string? warning = null;
+            IProgress<int> progress = new Progress<int>(value =>
+            {
+                if (!running.TryGetValue(item, out var active) || active != source || value <= item.Percent) return;
+                item.Percent = value;
+                ProgressChanged?.Invoke();
+            });
+            var lastReported = 0;
+            void Report(int percent)
+            {
+                lock (progress)
+                {
+                    if (percent <= lastReported) return;
+                    lastReported = percent;
+                    progress.Report(percent);
+                }
+            }
+            item.Outputs = await Task.Run(() => conversion.RunWithOptionsAsync(item.Path, batch.Target,
+                batch.OutputFolder, batch.AllSheets, source.Token,
+                message => warning = warning is null ? message : warning + "\n" + message, Report), source.Token);
+            item.Warning = warning;
+            item.Percent = 100;
+            item.Status = WorkStatus.Complete;
+            store.Remember(new HistoryItem(item.Path, batch.Target, item.Outputs, DateTimeOffset.Now));
+        }
+        catch (OperationCanceledException) { item.Status = WorkStatus.Canceled; }
+        catch (Exception error)
+        {
+            item.Status = WorkStatus.Failed;
+            item.Error = DescribeFailure(error);
+        }
+        finally
+        {
+            running.Remove(item);
+            Processed++;
+            Changed?.Invoke();
+        }
     }
 
     private async Task Drain(CancellationTokenSource source)
@@ -147,42 +201,25 @@ internal sealed class WorkQueue(Store store, Engines engines)
         {
             while (pending.TryDequeue(out var batch))
             {
-                foreach (var item in batch.Items)
+                FromOverlay = batch.FromOverlay;
+                // Queue state and history stay on the dispatcher. Only independent document engines overlap.
+                var parallel = batch.Items.All(item => Formats.Kind(item.Path) == Family.Hangul)
+                    && batch.Target is not ("docx" or "odt" or "rtf");
+                var limit = Formats.IsPageImage(batch.Target) ? 2 : 4;
+                var workers = parallel ? Math.Clamp(Environment.ProcessorCount / 2, 1, limit) : 1;
+                var next = 0;
+                async Task RunWorker()
                 {
-                    if (item.Status == WorkStatus.Canceled) continue;
-                    using var itemSource = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    currentItem = item;
-                    itemCancellation = itemSource;
-                    try
-                    {
-                        itemSource.Token.ThrowIfCancellationRequested();
-                        item.Status = WorkStatus.Running;
-                        Changed?.Invoke();
-                        string? warning = null;
-                        item.Outputs = await Task.Run(() =>
-                            conversion.RunWithOptionsAsync(item.Path, batch.Target, batch.OutputFolder, batch.AllSheets,
-                                itemSource.Token, message => warning = warning is null ? message : warning + "\n" + message),
-                            itemSource.Token);
-                        item.Warning = warning;
-                        item.Status = WorkStatus.Complete;
-                        store.Remember(new HistoryItem(item.Path, batch.Target, item.Outputs, DateTimeOffset.Now));
-                    }
-                    catch (OperationCanceledException) { item.Status = WorkStatus.Canceled; }
-                    catch (Exception error)
-                    {
-                        item.Status = WorkStatus.Failed;
-                        item.Error = DescribeFailure(error);
-                    }
-                    finally { currentItem = null; itemCancellation = null; }
-                    Processed++;
-                    Changed?.Invoke();
+                    while (next < batch.Items.Length)
+                        await ConvertItem(batch.Items[next++], batch, token);
                 }
+                await Task.WhenAll(Enumerable.Range(0, Math.Min(workers, batch.Items.Length)).Select(_ => RunWorker()));
                 var completed = batch.Items.Count(item => item.Status == WorkStatus.Complete);
                 var failed = batch.Items.Count(item => item.Status == WorkStatus.Failed);
                 var canceled = batch.Items.Length - completed - failed;
                 Message = failed > 0 || canceled > 0
                     ? $"완료 {completed}개 · 실패 {failed}개 · 취소 {canceled}개"
-                    : $"{completed}개 파일 변환 완료";
+                    : Items.All(item => item.Status == WorkStatus.Complete) ? null : $"{completed}개 파일 변환 완료";
                 var batchWarning = batch.Items.FirstOrDefault(item => item.Status == WorkStatus.Complete && item.Warning is not null)?.Warning;
                 BatchFinished?.Invoke(new BatchResult(batch.Target, completed, failed, canceled, batchWarning, batch.FromOverlay));
             }
@@ -190,6 +227,7 @@ internal sealed class WorkQueue(Store store, Engines engines)
         finally
         {
             draining = false;
+            FromOverlay = false;
             cancellation = null;
             source.Dispose();
             Processed = 0;

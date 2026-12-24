@@ -17,12 +17,16 @@ public partial class MainWindow : Window
     private WorkQueue Queue => Application.Queue;
     private string? selection;
     private string formatsInView = "";
+    private bool completed;
     private readonly Dictionary<WorkItem, (Border Row, WorkStatus Status, string? Format)> renderedRows = [];
 
     public MainWindow()
     {
         InitializeComponent();
         Queue.Changed += Render;
+        Queue.ProgressChanged += RenderProgress;
+        StateChanged += (_, _) => Workspace.Margin = WindowState == WindowState.Maximized
+            ? new Thickness(38, 8, 38, 34) : new Thickness(30, 0, 30, 26);
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Open, (_, _) => PickFiles()));
         InputBindings.Add(new KeyBinding(ApplicationCommands.Open, Key.O, ModifierKeys.Control));
         UpdateGesture();
@@ -34,9 +38,10 @@ public partial class MainWindow : Window
         var enabled = Application.State.GestureEnabled;
         FileGestureKey.Text = Application.State.FileGestureAlt ? "Ctrl+Alt" : "Ctrl";
         FileGestureHint.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-        GestureDot.Fill = View.Resource(enabled ? "Accent" : "Muted");
-        GestureText.Text = enabled ? Application.State.FileGestureAlt ? "Ctrl+Alt 드래그 켜짐" : "Ctrl 드래그 켜짐" : "파일 드래그 꺼짐";
-        GestureText.Foreground = View.Resource(enabled ? "AccentInk" : "Muted");
+        GestureDot.Fill = enabled ? View.Brush("#5BF4BC") : View.Resource("Muted");
+        GestureText.Text = enabled ? Application.State.FileGestureAlt ? "Ctrl+Alt 드래그" : "Ctrl 드래그" : "파일 드래그 꺼짐";
+        GestureText.Foreground = View.Resource(enabled ? "Ink" : "Muted");
+        AutomationProperties.SetName(GestureButton, enabled ? GestureText.Text + " 켜짐" : GestureText.Text);
     }
 
     internal void UpdateSheetHint() => UpdateFormatSummary(PendingPaths());
@@ -45,6 +50,7 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(e);
         View.UseWindowFrame(this);
+        View.EnableBackdrop(this);
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -61,7 +67,10 @@ public partial class MainWindow : Window
     private void Render()
     {
         var items = Queue.Items;
-        QueueCount.Text = items.Count.ToString();
+        completed = !Queue.IsBusy && items.Count > 0 && items.All(item => item.Status == WorkStatus.Complete);
+        Grid.SetColumnSpan(FilesPanel, items.Count == 0 ? 3 : 1);
+        ControlPanel.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        QueueCount.Text = items.Count == 0 ? "" : items.Count.ToString();
         ClearButton.IsEnabled = items.Any(item => !item.IsActive);
         EmptyDrop.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         RowsScroll.Visibility = items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -69,15 +78,37 @@ public partial class MainWindow : Window
         QueueMessage.Visibility = string.IsNullOrWhiteSpace(Queue.Message) ? Visibility.Collapsed : Visibility.Visible;
 
         SyncRows(items);
-        RenderFormats();
+        if (!Queue.IsBusy) RenderFormats();
         var output = Application.State.OutputFolder;
         OutputLabel.Text = output is null ? "원본 파일 옆" : Path.TrimEndingDirectorySeparator(output);
         OutputButton.ToolTip = output ?? "원본 파일 옆";
-        BatchProgress.Visibility = Queue.IsBusy ? Visibility.Visible : Visibility.Collapsed;
-        BatchProgress.Maximum = Math.Max(1, Queue.Scheduled);
-        BatchProgress.Value = Queue.Processed;
-        BatchProgress.IsIndeterminate = Queue.IsBusy && Queue.Processed == 0 && Queue.Scheduled == 1;
+        Picker.Visibility = Queue.IsBusy || completed ? Visibility.Collapsed : Visibility.Visible;
+        Meter.Visibility = Queue.IsBusy || completed ? Visibility.Visible : Visibility.Collapsed;
+        RenderProgress();
         RenderRun();
+    }
+
+    private void RenderProgress()
+    {
+        if (!Queue.IsBusy && !completed) return;
+        var percent = completed ? 100 : Queue.Percent;
+        PercentValue.Text = percent.ToString();
+        ProgressLabel.Text = completed ? "변환 완료" : "전체 진행률";
+        WorkingCount.Text = completed ? $"{Queue.Items.Count} / {Queue.Items.Count}" : $"{Queue.Processed} / {Queue.Scheduled}";
+        if (completed)
+        {
+            var formats = Queue.Items.Select(item => item.Format).Distinct().ToArray();
+            WorkingFormat.Text = formats.Length == 1 ? formats[0]?.ToUpperInvariant() : $"{formats.Length}개 형식";
+        }
+        if (Queue.Current is { } current) WorkingFormat.Text = current.Format?.ToUpperInvariant();
+        AutomationProperties.SetName(Meter, $"전체 진행률 {percent}%");
+        var angle = Math.Min(percent, 99.999) * Math.PI / 50;
+        var end = new Point(101 + 83 * Math.Sin(angle), 101 - 83 * Math.Cos(angle));
+        var arc = new ArcSegment(end, new Size(83, 83), 0, percent > 50, SweepDirection.Clockwise, true);
+        ProgressArc.Data = percent == 0 ? null : new PathGeometry([new PathFigure(new Point(101, 18), [arc], false)]);
+        foreach (var (item, view) in renderedRows)
+            if (item.Status == WorkStatus.Running && view.Row.Tag is TextBlock status)
+                status.Text = $"{item.Percent}%";
     }
 
     private void SyncRows(IReadOnlyList<WorkItem> items)
@@ -156,9 +187,9 @@ public partial class MainWindow : Window
     {
         var tone = FormatVisuals.For(format.Key);
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(FormatVisuals.Glyph(tone.Glyph, tone.Ink, 13));
+        row.Children.Add(FormatVisuals.Glyph(tone.Glyph, tone.Ink, 12));
         var label = FormatVisuals.Text(format.Label, 12.5, FontWeights.SemiBold, View.Resource("Ink"));
-        label.Margin = new Thickness(6, 0, 0, 0);
+        label.Margin = new Thickness(4, 0, 0, 0);
         label.VerticalAlignment = VerticalAlignment.Center;
         row.Children.Add(label);
         return row;
@@ -191,18 +222,25 @@ public partial class MainWindow : Window
 
     private void RenderRun()
     {
-        RunButton.IsEnabled = Queue.IsBusy ? !Queue.IsCanceling : selection is not null && Queue.Items.Any(item => item.CanConvert);
-        RunLabel.Text = Queue.IsBusy ? Queue.IsCanceling ? "취소 중…" : "변환 취소" : "변환 시작";
+        RunButton.IsEnabled = Queue.IsBusy ? !Queue.IsCanceling : completed || selection is not null && Queue.Items.Any(item => item.CanConvert);
+        RunLabel.Text = Queue.IsBusy ? Queue.IsCanceling ? "취소 중…" : "변환 취소" : completed ? "변환 기록 보기" : "변환 시작";
+        RunButton.Background = View.Resource(Queue.IsBusy ? "Raised" : "ActionSurface");
+        RunButton.Foreground = View.Resource(Queue.IsBusy ? "Ink" : "OnAccent");
+        RunButton.BorderBrush = View.Resource(Queue.IsBusy ? "Line" : "Accent");
+        ActionIcon.Data = Queue.IsBusy ? Geometry.Parse("M2 2H12V12H2Z") : (Geometry)FindResource(completed ? "HistoryIcon" : "ArrowIcon");
         AutomationProperties.SetName(RunButton, RunLabel.Text);
     }
 
     private Border CreateRow(WorkItem item)
     {
+        var active = item.Status == WorkStatus.Running;
         var row = new Border
         {
-            Background = Brushes.Transparent,
-            BorderBrush = View.Resource("Line"), BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(6, 8, 3, 8), MinHeight = 55
+            Background = active ? View.Resource("Raised") : Brushes.Transparent,
+            BorderBrush = active ? View.Brush("#4990D8FA") : View.Resource("Line"),
+            BorderThickness = active ? new Thickness(1) : new Thickness(0, 0, 0, 1),
+            CornerRadius = new CornerRadius(active ? 15 : 0), Margin = new Thickness(0, 2, 0, 2),
+            Padding = new Thickness(15, 9, 5, 9), MinHeight = 73
         };
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
@@ -210,13 +248,13 @@ public partial class MainWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.Child = grid;
-        var badge = FormatVisuals.Badge(Formats.Extension(item.Path), 36);
+        var badge = FormatVisuals.FileBadge(Formats.Extension(item.Path));
         badge.HorizontalAlignment = HorizontalAlignment.Left;
         grid.Children.Add(badge);
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         text.Children.Add(new TextBlock
         {
-            Text = Path.GetFileName(item.Path), FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis,
+            Text = Path.GetFileName(item.Path), FontWeight = FontWeights.SemiBold, FontSize = 15, TextTrimming = TextTrimming.CharacterEllipsis,
             ToolTip = item.Path
         });
         var status = item.Status switch
@@ -246,12 +284,20 @@ public partial class MainWindow : Window
             {
                 Text = item.Warning is not null ? status + " · 세부 안내" : status,
                 ToolTip = item.Warning,
-                FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis,
+                FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis,
                 Foreground = View.Resource(item.Status == WorkStatus.Complete ? "AccentInk" : "Muted"), Margin = new Thickness(0, 2, 0, 0)
             });
         }
         Grid.SetColumn(text, 1);
         grid.Children.Add(text);
+        if (active)
+        {
+            var value = FormatVisuals.Text($"{item.Percent}%", 14, FontWeights.SemiBold, View.Resource("AccentInk"));
+            value.VerticalAlignment = VerticalAlignment.Center;
+            row.Tag = value;
+            Grid.SetColumn(value, 2);
+            grid.Children.Add(value);
+        }
         if (item.Outputs.FirstOrDefault() is { } output)
         {
             var reveal = View.IconButton("FolderIcon", "변환 파일 위치 열기", () => View.Reveal(output, this));
@@ -282,21 +328,28 @@ public partial class MainWindow : Window
     private void ChooseFiles(object sender, RoutedEventArgs e) => PickFiles();
     private void ClearQueue(object sender, RoutedEventArgs e) => Queue.Clear();
     private void ToggleGesture(object sender, RoutedEventArgs e) => Application.ToggleGesture();
+    private void Minimize(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+    private void ToggleSize(object sender, RoutedEventArgs e)
+    {
+        if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
+        else SystemCommands.MaximizeWindow(this);
+    }
+    private void HideMain(object sender, RoutedEventArgs e) => Close();
 
     private void OnPreviewDragOver(object sender, DragEventArgs e)
     {
         var acceptsFiles = e.Data.GetDataPresent(DataFormats.FileDrop, false);
-        QueueCard.BorderBrush = View.Resource(acceptsFiles ? "Accent" : "Line");
+        QueueCard.BorderBrush = acceptsFiles ? View.Resource("Accent") : Brushes.Transparent;
         e.Effects = acceptsFiles ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void OnPreviewDragLeave(object sender, DragEventArgs e) =>
-        QueueCard.BorderBrush = View.Resource("Line");
+        QueueCard.BorderBrush = Brushes.Transparent;
 
     private void OnPreviewDrop(object sender, DragEventArgs e)
     {
-        QueueCard.BorderBrush = View.Resource("Line");
+        QueueCard.BorderBrush = Brushes.Transparent;
         if (DropFiles.Get(e.Data) is { Length: > 0 } files) Queue.Add(files);
         e.Effects = DragDropEffects.Copy;
         e.Handled = true;
@@ -305,6 +358,7 @@ public partial class MainWindow : Window
     private void RunOrCancel(object sender, RoutedEventArgs e)
     {
         if (Queue.IsBusy) Queue.Cancel();
+        else if (completed) ShowHistory(sender, e);
         else if (selection is not null) Queue.StartMain(selection, Application.State.OutputFolder);
     }
 
@@ -350,13 +404,25 @@ internal static class View
     public static void UseWindowFrame(Window window)
     {
         var handle = new WindowInteropHelper(window).Handle;
-        var dark = 0;
+        var dark = 1;
         if (DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int)) != 0)
             DwmSetWindowAttribute(handle, 19, ref dark, sizeof(int));
-        var caption = 0x00FFF9F7;
-        var border = 0x00F4E4DC;
+        var caption = 0x00452A20;
+        var border = 0x00645243;
         DwmSetWindowAttribute(handle, 35, ref caption, sizeof(int));
         DwmSetWindowAttribute(handle, 34, ref border, sizeof(int));
+    }
+
+    public static void EnableBackdrop(Window window)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        var acrylic = 3;
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621) && !SystemParameters.HighContrast &&
+            DwmSetWindowAttribute(handle, 38, ref acrylic, sizeof(int)) == 0)
+        {
+            HwndSource.FromHwnd(handle)!.CompositionTarget!.BackgroundColor = Colors.Transparent;
+        }
+        else window.Background = Resource("Canvas");
     }
 
     public static Brush Resource(string key) => (Brush)App.Instance.FindResource(key);

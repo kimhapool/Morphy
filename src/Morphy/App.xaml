@@ -3,31 +3,36 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  ShutdownMode="OnExplicitShutdown">
  <Application.Resources>
-  <SolidColorBrush x:Key="Canvas" Color="#F1F4FC"/>
-  <SolidColorBrush x:Key="Ink" Color="#121D3B"/>
-  <SolidColorBrush x:Key="Muted" Color="#4D5F7F"/>
-  <SolidColorBrush x:Key="Line" Color="#DCE4F4"/>
-  <SolidColorBrush x:Key="AccentInk" Color="#2142BE"/>
-  <SolidColorBrush x:Key="Accent" Color="#2447D7"/>
-  <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="Raised" Color="#F4F7FD"/>
-  <SolidColorBrush x:Key="AccentSurface" Color="#E8EEFF"/>
-  <SolidColorBrush x:Key="ErrorInk" Color="#AA253D"/>
-  <SolidColorBrush x:Key="HoverLine" Color="#8198DF"/>
+  <SolidColorBrush x:Key="Canvas" Color="#182038"/>
+  <SolidColorBrush x:Key="Ink" Color="#F4F7FF"/>
+  <SolidColorBrush x:Key="Muted" Color="#B6C4DB"/>
+  <SolidColorBrush x:Key="Line" Color="#26D9EAFF"/>
+  <SolidColorBrush x:Key="AccentInk" Color="#9EF2FF"/>
+  <SolidColorBrush x:Key="Accent" Color="#85E7FB"/>
+  <SolidColorBrush x:Key="OnAccent" Color="#102340"/>
+  <SolidColorBrush x:Key="Surface" Color="#26314D"/>
+  <SolidColorBrush x:Key="Raised" Color="#15C1D4FF"/>
+  <SolidColorBrush x:Key="AccentSurface" Color="#283CCAFF"/>
+  <SolidColorBrush x:Key="ErrorInk" Color="#FFADBB"/>
+  <SolidColorBrush x:Key="HoverLine" Color="#87B2DA"/>
   <LinearGradientBrush x:Key="WindowSurface" StartPoint="0,0" EndPoint="1,1">
-   <GradientStop Color="#FAFCFF" Offset="0"/>
-   <GradientStop Color="#F0F3FC" Offset="0.58"/>
-   <GradientStop Color="#E9EFFC" Offset="1"/>
+   <GradientStop Color="#EF222E48" Offset="0"/>
+   <GradientStop Color="#EB1D2442" Offset="0.58"/>
+   <GradientStop Color="#F011192F" Offset="1"/>
   </LinearGradientBrush>
   <LinearGradientBrush x:Key="ActionSurface" StartPoint="0,0" EndPoint="1,1">
-   <GradientStop Color="#345CEE" Offset="0"/>
-   <GradientStop Color="#2544CD" Offset="1"/>
+   <GradientStop Color="#7DE9F6" Offset="0"/>
+   <GradientStop Color="#A3A9FF" Offset="1"/>
   </LinearGradientBrush>
   <LinearGradientBrush x:Key="OrbitSurface" StartPoint="0,0" EndPoint="0,1">
    <GradientStop Color="#FFFFFF" Offset="0"/>
-   <GradientStop Color="#EFF3FF" Offset="1"/>
+   <GradientStop Color="#B3D8FF" Offset="1"/>
   </LinearGradientBrush>
+  <LinearGradientBrush x:Key="Glass" StartPoint="0,0" EndPoint=".7,1">
+   <GradientStop Color="#19798DB9"/>
+   <GradientStop Color="#12162142" Offset="1"/>
+  </LinearGradientBrush>
+  <Geometry x:Key="MorphyMark">M 4 25 V 12 Q 4 5 9 10 L 17 20 L 25 10 Q 30 5 30 12 V 25 M 10 24 L 17 15 L 24 24</Geometry>
   <Geometry x:Key="SwitchIcon">M 3.5 7.5 H 14.25 Q 16 7.5 17.25 6.25 L 20 3.5 M 20 3.5 V 8.5 M 20 3.5 H 15 M 20.5 16.5 H 9.75 Q 8 16.5 6.75 17.75 L 4 20.5 M 4 20.5 V 15.5 M 4 20.5 H 9</Geometry>
   <Geometry x:Key="PlusIcon">M 12 5 L 12 19 M 5 12 L 19 12</Geometry>
   <Geometry x:Key="ArrowIcon">M 4 12 L 20 12 M 14 6 L 20 12 L 14 18</Geometry>
@@ -98,7 +103,7 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="RadioButton">
-      <Border x:Name="Cell" CornerRadius="10" BorderThickness="1" BorderBrush="{StaticResource Line}" Background="{StaticResource Raised}" Padding="6,0" Height="44">
+      <Border x:Name="Cell" CornerRadius="10" BorderThickness="1" BorderBrush="{StaticResource Line}" Background="{StaticResource Raised}" Padding="4,0" Height="40">
        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
       </Border>
       <ControlTemplate.Triggers>
@@ -110,11 +115,65 @@
     </Setter.Value>
    </Setter>
   </Style>
+  <Style TargetType="TextBox">
+   <Setter Property="Background" Value="{StaticResource Surface}"/>
+   <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+   <Setter Property="CaretBrush" Value="{StaticResource Accent}"/>
+   <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+  </Style>
+  <Style TargetType="ListBox">
+   <Setter Property="Background" Value="{StaticResource Surface}"/>
+   <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+   <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+  </Style>
+  <Style TargetType="ListBoxItem">
+   <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+   <Setter Property="Padding" Value="10,6"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ListBoxItem">
+      <Border x:Name="Item" Padding="{TemplateBinding Padding}" Background="Transparent" CornerRadius="8"><ContentPresenter/></Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Item" Property="Background" Value="{StaticResource Raised}"/></Trigger>
+       <Trigger Property="IsSelected" Value="True"><Setter TargetName="Item" Property="Background" Value="{StaticResource AccentSurface}"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="MenuItem">
+   <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="MenuItem">
+      <Border x:Name="Entry" Background="Transparent" CornerRadius="7" Padding="9,7">
+       <DockPanel>
+        <Path x:Name="Tick" Width="14" Height="12" Margin="0,0,8,0" Data="{StaticResource CheckIcon}" Stretch="Uniform" StrokeThickness="1.6" Stroke="{StaticResource Accent}" Visibility="Hidden"/>
+        <TextBlock DockPanel.Dock="Right" Text="{TemplateBinding InputGestureText}" Margin="12,0,0,0" Foreground="{StaticResource Muted}"/>
+        <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+       </DockPanel>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Entry" Property="Background" Value="{StaticResource AccentSurface}"/></Trigger>
+       <Trigger Property="IsChecked" Value="True"><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Entry" Property="Opacity" Value=".45"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
   <Style TargetType="ContextMenu">
    <Setter Property="Background" Value="{StaticResource Surface}"/>
    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
    <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
    <Setter Property="Padding" Value="4"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ContextMenu">
+      <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource HoverLine}" CornerRadius="11" BorderThickness="1" Padding="5"><ItemsPresenter/></Border>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
   </Style>
   <Style x:Key="CompactScrollBar" TargetType="ScrollBar">
    <Setter Property="Width" Value="12"/>
@@ -131,13 +190,13 @@
          <Thumb>
           <Thumb.Template>
            <ControlTemplate TargetType="Thumb">
-            <Border x:Name="Thumb" Margin="3,0" CornerRadius="3" Background="#CBD6ED"/>
+            <Border x:Name="Thumb" Margin="3,0" CornerRadius="3" Background="#687896"/>
             <ControlTemplate.Triggers>
              <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Thumb" Property="Background" Value="#95ACDF"/>
+              <Setter TargetName="Thumb" Property="Background" Value="#93AAD1"/>
              </Trigger>
              <Trigger Property="IsDragging" Value="True">
-              <Setter TargetName="Thumb" Property="Background" Value="#7090D7"/>
+              <Setter TargetName="Thumb" Property="Background" Value="#97DBFF"/>
              </Trigger>
             </ControlTemplate.Triggers>
            </ControlTemplate>

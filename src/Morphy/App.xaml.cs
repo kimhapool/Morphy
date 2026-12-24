@@ -15,6 +15,7 @@ public partial class App : Application
     private Forms.ToolStripMenuItem? trayGesture;
     private Forms.ToolStripMenuItem? trayShelf;
     private MainWindow? main;
+    private ConversionProgressWindow? progressWindow;
     private DragMonitor? monitor;
     private DropPanel? contextConverter;
     private ShellRequests? shellRequests;
@@ -55,6 +56,7 @@ public partial class App : Application
         Queue.BatchFinished += ShowBatchResult;
         main = new MainWindow();
         MainWindow = main;
+        progressWindow = new ConversionProgressWindow(Queue);
         monitor = new DragMonitor(Engines, OnOverlayDrop) { RequireAlt = State.FileGestureAlt, Enabled = State.GestureEnabled };
         contextConverter = new DropPanel(Engines, OnOverlayDrop, clickable: true);
         shellRequests = new ShellRequests(path => Dispatcher.BeginInvoke(() => OpenContextConverter(path)));
@@ -225,6 +227,7 @@ public partial class App : Application
         monitor?.Dispose();
         textShelf?.Dispose();
         contextConverter?.Close();
+        progressWindow?.Close();
         shellRequests?.Dispose();
         if (tray is not null)
         {

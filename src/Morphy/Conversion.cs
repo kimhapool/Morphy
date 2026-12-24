@@ -26,18 +26,19 @@ internal sealed partial class Conversion(Engines engines)
         RunWithOptionsAsync(input, target, outputFolder, false, token);
 
     public async Task<string[]> RunWithOptionsAsync(string input, string target, string? outputFolder, bool allSheets,
-        CancellationToken token, Action<string>? reportWarning = null)
+        CancellationToken token, Action<string>? reportWarning = null, Action<int>? progress = null)
     {
         var format = Formats.For(input).FirstOrDefault(choice => choice.Key == target)
             ?? throw new InvalidOperationException("이 파일에 사용할 수 없는 변환 형식입니다.");
         if (!engines.IsReady(format, input)) throw new IOException($"{format.Label} 변환에는 {Engines.DisplayName(format.Engine)}이 필요합니다. Morphy 설정에서 준비할 수 있습니다.");
         var folder = outputFolder ?? Path.GetDirectoryName(input) ?? throw new IOException("저장 위치를 찾을 수 없습니다.");
         if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("저장 폴더를 찾을 수 없습니다.");
-        var staging = Path.Combine(folder, $".morphy-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(staging);
+        token.ThrowIfCancellationRequested();
+        var staging = Directory.CreateTempSubdirectory("Morphy-").FullName;
         var committed = new List<string>();
         try
         {
+            progress?.Invoke(5);
             token.ThrowIfCancellationRequested();
             var tempOutput = Path.Combine(staging, "output." + target);
             var kind = Formats.Kind(input);
@@ -52,22 +53,23 @@ internal sealed partial class Conversion(Engines engines)
                 }
             }
             else if (format.Engine == Engine.Ffmpeg)
-                await ConvertMedia(input, tempOutput, target, token).ConfigureAwait(false);
+                await ConvertMedia(input, tempOutput, target, token, progress).ConfigureAwait(false);
             else if (format.Engine is Engine.Rhwp or Engine.RhwpWithLibreOffice)
-                results = await ConvertHangul(input, staging, tempOutput, kind, target, token, reportWarning).ConfigureAwait(false);
+                results = await ConvertHangul(input, staging, tempOutput, kind, target, token, reportWarning, progress).ConfigureAwait(false);
             else if (format.Engine == Engine.LibreOffice)
             {
                 if (Formats.IsPageImage(target))
                 {
                     var pdf = await ConvertOffice(input, staging, kind, "pdf", token, reportWarning).ConfigureAwait(false);
-                    results = await RenderPdf(pdf, staging, target, token).ConfigureAwait(false);
+                    progress?.Invoke(45);
+                    results = await RenderPdf(pdf, staging, target, token, progress, 45).ConfigureAwait(false);
                 }
                 else results = [await ConvertOffice(input, staging, kind, target, token, reportWarning).ConfigureAwait(false)];
             }
             else if (kind == Family.Pdf)
-                results = await RenderPdf(input, staging, target, token).ConfigureAwait(false);
+                results = await RenderPdf(input, staging, target, token, progress, 5).ConfigureAwait(false);
             else if (kind == Family.Image)
-                ConvertImage(input, tempOutput, target, token);
+                ConvertImage(input, tempOutput, target, token, progress);
             else if (kind == Family.Data && target == "xlsx")
             {
                 var csv = Path.Combine(staging, "table.csv");
@@ -77,6 +79,7 @@ internal sealed partial class Conversion(Engines engines)
             else
                 ConvertTable(input, tempOutput, target, token);
 
+            progress?.Invoke(90);
             var stem = Path.GetFileNameWithoutExtension(input);
             if (results.Length == 0) throw new IOException("변환 엔진에서 결과 파일을 생성하지 못했습니다.");
             foreach (var result in results)
@@ -84,11 +87,13 @@ internal sealed partial class Conversion(Engines engines)
                 token.ThrowIfCancellationRequested();
                 ValidateOutput(result, target);
             }
+            progress?.Invoke(95);
             for (var index = 0; index < results.Length; index++)
             {
                 token.ThrowIfCancellationRequested();
                 var name = results.Length == 1 ? stem : $"{stem} - {index + 1:000}";
-                committed.Add(MoveUnique(results[index], folder, name, target));
+                committed.Add(await PublishAsync(results[index], folder, name, target, token).ConfigureAwait(false));
+                progress?.Invoke(95 + 5 * (index + 1) / results.Length);
             }
             return committed.ToArray();
         }
@@ -107,6 +112,33 @@ internal sealed partial class Conversion(Engines engines)
             try { Directory.Delete(staging, recursive: true); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private static async Task<string> PublishAsync(string source, string folder, string stem, string extension, CancellationToken token)
+    {
+        // A rename is atomic only on one volume. Finish a cross-drive copy before publishing its final name.
+        if (string.Equals(Path.GetPathRoot(source), Path.GetPathRoot(folder), StringComparison.OrdinalIgnoreCase))
+            return MoveUnique(source, folder, stem, extension);
+
+        var temp = Path.Combine(folder, Path.GetRandomFileName() + ".tmp");
+        await using var input = File.OpenRead(source);
+        var copy = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true);
+        try
+        {
+            await using (copy)
+            {
+                await input.CopyToAsync(copy, token).ConfigureAwait(false);
+            }
+            token.ThrowIfCancellationRequested();
+            return MoveUnique(temp, folder, stem, extension);
+        }
+        catch
+        {
+            try { File.Delete(temp); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            throw;
         }
     }
 
@@ -136,7 +168,8 @@ internal sealed partial class Conversion(Engines engines)
         _ => throw new InvalidOperationException("지원하지 않는 이미지 형식입니다.")
     };
 
-    private static void ConvertImage(string input, string output, string target, CancellationToken token)
+    private static void ConvertImage(string input, string output, string target, CancellationToken token,
+        Action<int>? progress = null)
     {
         _ = ImageLimits.Value;
         var extension = Formats.Canonical(Formats.Extension(input));
@@ -148,15 +181,18 @@ internal sealed partial class Conversion(Engines engines)
         using (var source = File.OpenRead(input)) images.Read(source, settings);
         token.ThrowIfCancellationRequested();
         if (images.Count == 0 || images.Count > 500) throw new IOException("최대 500페이지 또는 프레임을 변환할 수 있습니다.");
+        progress?.Invoke(35);
         if (target == "pdf")
         {
             PicturePdf.Write(output, images.ToArray(), token);
             return;
         }
+        var prepared = 0;
         foreach (var image in images)
         {
             token.ThrowIfCancellationRequested();
             PrepareImage(image, target);
+            progress?.Invoke(35 + 25 * ++prepared / images.Count);
         }
         using var result = File.Create(output);
         if (animated && images.Count > 1) images.Write(result, ImageFormat(target));
@@ -180,7 +216,8 @@ internal sealed partial class Conversion(Engines engines)
         image.Quality = target switch { "jpg" => 93, "webp" => 89, "avif" => 63, _ => image.Quality };
     }
 
-    private static async Task<string[]> RenderPdf(string input, string staging, string target, CancellationToken token)
+    private static async Task<string[]> RenderPdf(string input, string staging, string target, CancellationToken token,
+        Action<int>? progress, int start)
     {
         var file = await StorageFile.GetFileFromPathAsync(input).AsTask(token).ConfigureAwait(false);
         var document = await PdfDocument.LoadFromFileAsync(file).AsTask(token).ConfigureAwait(false);
@@ -217,11 +254,12 @@ internal sealed partial class Conversion(Engines engines)
                 image.Write(path, ImageFormat(target));
             }
             outputs.Add(path);
+            progress?.Invoke(start + (89 - start) * outputs.Count / (int)document.PageCount);
         }
         return outputs.ToArray();
     }
 
-    private Task ConvertMedia(string input, string output, string target, CancellationToken token)
+    private Task ConvertMedia(string input, string output, string target, CancellationToken token, Action<int>? progress)
     {
         List<string> args = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-protocol_whitelist", "file,pipe", "-i", input];
         if (target == "gif")
@@ -253,8 +291,27 @@ internal sealed partial class Conversion(Engines engines)
                 _ => throw new InvalidOperationException("지원하지 않는 오디오 형식입니다.")
             });
         }
+        if (progress is not null)
+            args.AddRange(["-progress", "pipe:1", "-nostats", "-loglevel", "info"]);
         args.Add(output);
-        return Engines.RunAsync(engines.Ffmpeg!, args, token);
+        long durationUs = 0;
+        return Engines.RunAsync(engines.Ffmpeg!, args, token, onLine: progress is null ? null : ReadMediaProgress);
+
+        void ReadMediaProgress(string line)
+        {
+            const string marker = "Duration: ";
+            var text = line.TrimStart();
+            if (text.StartsWith(marker, StringComparison.Ordinal) &&
+                TimeSpan.TryParse(text[marker.Length..].Split(',')[0], System.Globalization.CultureInfo.InvariantCulture, out var duration))
+            {
+                long length = duration.Ticks / 10;
+                Interlocked.Exchange(ref durationUs, target == "gif" ? Math.Min(length, 30_000_000) : length);
+            }
+            var total = Interlocked.Read(ref durationUs);
+            if (total > 0 && text.StartsWith("out_time_us=", StringComparison.Ordinal) &&
+                long.TryParse(text.AsSpan("out_time_us=".Length), out var elapsed))
+                progress?.Invoke(5 + (int)(84 * Math.Clamp((double)elapsed / total, 0, 1)));
+        }
     }
 
     private async Task<string> ConvertOffice(string input, string staging, Family kind, string target, CancellationToken token,

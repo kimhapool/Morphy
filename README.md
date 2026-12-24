@@ -18,6 +18,10 @@ MSI로 설치하면 파일 한 개를 우클릭한 후 **Morphy로 변환**을 �
 
 본창의 **파일 추가** 또는 **Ctrl+O**로도 파일을 선택할 수 있습니다. 여러 파일을 추가하면 공통 변환 형식이 표시됩니다. 변환 기록에서 결과 파일의 위치를 바로 열 수 있습니다. 같은 이름의 결과 파일은 번호를 붙여 별도로 저장합니다.
 
+본창의 원형 게이지는 각 파일의 진행률을 같은 비중으로 합산합니다. 한글 페이지 출력과 PDF 이미지 변환은 처리한 페이지 수를, 동영상과 오디오는 인코딩한 시간을 반영합니다. 세부 진행률을 제공하지 않는 엔진에서는 준비, 변환, 검증, 저장 단계에 맞춰 수치가 바뀝니다. 빠른 변환 진행창의 × 버튼은 표시 중인 파일만 취소합니다.
+
+변환 중간 파일은 Windows 임시 폴더에서 처리합니다. 다른 드라이브로 저장하면 복사가 끝날 때까지 저장 위치에 임시 파일이 표시될 수 있습니다.
+
 창을 닫으면 알림 영역에서 계속 실행됩니다. 알림 영역 메뉴에서 앱을 다시 열거나 종료할 수 있습니다. **설정**에서 파일 드래그 키를 Ctrl 또는 Ctrl+Alt로 지정하고 Windows 로그인 시 실행을 제어할 수 있습니다. 드래그 중 보조 키를 놓거나 Esc를 누르면 변환 메뉴가 사라집니다.
 
 ### 텍스트 보관함
@@ -75,7 +79,7 @@ Morphy 내장 엔진은 파일의 구조를 읽고 텍스트, 표, 지원하는 
 [릴리즈](https://github.com/kimhapool/Morphy/releases)에서 MSI와 SHA-256을 확인할 수 있습니다. MSI에는 Authenticode 서명이 없습니다. PowerShell에서 다운로드한 파일의 SHA-256을 계산해 릴리즈의 값과 비교하세요.
 
 ```powershell
-Get-FileHash .\Morphy-0.2.1-x64.msi -Algorithm SHA256
+Get-FileHash .\Morphy-0.3.0-x64.msi -Algorithm SHA256
 ```
 
 [변경 사항](CHANGELOG.md)과 [보안 제보 안내](SECURITY.md)를 확인하세요. 빠른 변환의 Ctrl 드래그 동작은 [Filee](https://filee.sh/)에서 영감을 받았습니다.
@@ -93,11 +97,11 @@ MSI를 만드는 경우 WiX 5.0.2를 설치하고 아래 명령을 실행합니�
 ```powershell
 dotnet tool install --global wix --version 5.0.2
 Push-Location .\installer
-wix build .\Morphy.wxs -arch x64 -d Version=0.2.1 -d "PublishDir=$((Resolve-Path ..\publish).Path)" -o ..\publish\Morphy-0.2.1-x64.msi
+wix build .\Morphy.wxs -arch x64 -d Version=0.3.0 -d "PublishDir=$((Resolve-Path ..\publish).Path)" -o ..\publish\Morphy-0.3.0-x64.msi
 Pop-Location
 ```
 
-이 소스의 앱과 Windows Installer 빌드 버전은 `0.2.1`입니다. 이전 MSI 내부 버전 `0.2.0`에서 업그레이드할 수 있습니다.
+이 소스의 앱과 Windows Installer 빌드 버전은 `0.3.0`입니다. 이전 MSI 내부 버전 `0.2.1`에서 업그레이드할 수 있습니다.
 
 첫 빌드에서 rhwp Windows 배포 ZIP을 내려받고 SHA-256을 검증합니다. 압축에 포함된 rhwp 라이선스와 고지문은 첫 한글 변환 시 `%LOCALAPPDATA%\Kixha\Morphy\engines\rhwp-0.9.1`에 엔진과 함께 풀립니다. 이미지 엔진과 .NET 런타임 관련 [고지문](src/Morphy/THIRD-PARTY-NOTICES.txt)은 앱의 설정에서도 열 수 있습니다.
 

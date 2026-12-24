@@ -67,10 +67,17 @@ var pdf = (await Convert(png, "pdf")).Single();
 var hwpx = (await Convert(pdf, "hwpx")).Single();
 using (var zip = ZipFile.OpenRead(hwpx)) Check(zip.GetEntry("Contents/content.hpf") is not null, "HWPX structure");
 var hwp = (await Convert(hwpx, "hwp")).Single();
-var page = (await Convert(hwp, "png")).Single();
+var progress = new List<int>();
+var page = (await conversion.RunWithOptionsAsync(hwp, "png", output, false, CancellationToken.None, progress: value =>
+{
+    Check(!Directory.EnumerateDirectories(output).Any(), "No staging folders while converting");
+    progress.Add(value);
+})).Single();
+Check(progress.SequenceEqual(progress.Order()) && progress.Any(value => value is > 5 and < 90) && progress.Last() == 100,
+    "HWP page progress and completion");
 using (var image = new MagickImage(page)) Check(image.Width > 100 && image.Height > 100, "HWP page renders");
 Check(new FileInfo((await Convert(hwp, "pdf")).Single()).Length > 500, "HWP PDF");
-Console.WriteLine("PASS image, PDF, HWPX and HWP rendering");
+Console.WriteLine("PASS image, PDF, HWPX and HWP rendering, progress, no output staging directory");
 
 var binding = new ShelfBinding(6, 0x4d);
 Check(binding.IsValid && binding.Label == "Ctrl+Shift+M", "Custom hotkey");

@@ -31,6 +31,7 @@ internal sealed class ShelfSearchWindow : UtilityWindow
         choose.HorizontalAlignment = HorizontalAlignment.Left;
         choose.Margin = new Thickness(0, 8, 0, 0);
         results = new ListBox { DisplayMemberPath = nameof(Match.Preview) };
+        ScrollViewer.SetVerticalScrollBarVisibility(results, ScrollBarVisibility.Auto);
         AutomationProperties.SetName(results, "검색 결과");
         ScrollViewer.SetHorizontalScrollBarVisibility(results, ScrollBarVisibility.Disabled);
 

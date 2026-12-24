@@ -17,8 +17,8 @@ internal sealed class TextShelf : IDisposable
     private const int HotkeyId = 0x4D57;
     private const double CapsuleWidth = 276;
     private const double CapsuleHeight = 57;
-    private static readonly Brush Ink = View.Brush("#F2F2F2");
-    private static readonly Brush Dim = View.Brush("#A0A0A0");
+    private static readonly Brush Ink = View.Brush("#F2F7FF");
+    private static readonly Brush Dim = View.Brush("#B6C9E2");
     private static readonly Brush Island = IslandSurface();
     private static readonly Brush DropHitBrush = View.Brush("#02000000");
     private readonly Window target;
@@ -383,8 +383,8 @@ internal sealed class TextShelf : IDisposable
     private static Brush IslandSurface()
     {
         var brush = new LinearGradientBrush { StartPoint = new Point(.5, 0), EndPoint = new Point(.5, 1) };
-        brush.GradientStops.Add(new GradientStop(Color.FromRgb(39, 39, 39), 0));
-        brush.GradientStops.Add(new GradientStop(Color.FromRgb(21, 21, 21), 1));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(248, 43, 54, 80), 0));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(250, 10, 14, 24), 1));
         brush.Freeze();
         return brush;
     }
@@ -490,6 +490,16 @@ internal sealed class TextShelf : IDisposable
         {
             AddArrow(dock, Dock.Left, "M 7,1 L 2,6 L 7,11", "이전 텍스트", -1, selected > 0);
             AddArrow(dock, Dock.Right, "M 2,1 L 7,6 L 2,11", "다음 텍스트", 1, selected < saved.Count - 1);
+        }
+        if (saved.Count > 1)
+        {
+            var position = new TextBlock
+            {
+                Text = $"{selected + 1} / {saved.Count}", FontSize = 11, Foreground = Dim,
+                Margin = new Thickness(4, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center
+            };
+            DockPanel.SetDock(position, Dock.Right);
+            dock.Children.Add(position);
         }
         var item = new Border
         {

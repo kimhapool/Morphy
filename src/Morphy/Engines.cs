@@ -75,7 +75,8 @@ internal sealed class Engines
     }
 
     public static async Task RunAsync(string program, IEnumerable<string> arguments, CancellationToken token,
-        string? workingDirectory = null, Encoding? outputEncoding = null, TimeSpan? maximumDuration = null)
+        string? workingDirectory = null, Encoding? outputEncoding = null, TimeSpan? maximumDuration = null,
+        Action<string>? onLine = null)
     {
         var start = new ProcessStartInfo(program)
         {
@@ -90,8 +91,8 @@ internal sealed class Engines
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         token.ThrowIfCancellationRequested();
         using var process = Process.Start(start) ?? throw new IOException("변환 엔진을 시작할 수 없습니다.");
-        var errors = ReadTailAsync(process.StandardError);
-        var output = ReadTailAsync(process.StandardOutput);
+        var errors = ReadTailAsync(process.StandardError, onLine);
+        var output = ReadTailAsync(process.StandardOutput, onLine);
         using var deadline = maximumDuration.HasValue ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
         if (maximumDuration.HasValue) deadline!.CancelAfter(maximumDuration.Value);
         var waitToken = deadline?.Token ?? token;
@@ -120,15 +121,26 @@ internal sealed class Engines
                 : error);
     }
 
-    private static async Task<string> ReadTailAsync(StreamReader reader)
+    private static async Task<string> ReadTailAsync(StreamReader reader, Action<string>? onLine)
     {
         var buffer = new char[2048];
         var tail = new System.Text.StringBuilder();
+        var line = onLine is null ? null : new StringBuilder();
         int count;
         while ((count = await reader.ReadAsync(buffer).ConfigureAwait(false)) > 0)
         {
             tail.Append(buffer, 0, count);
             if (tail.Length > 2800) tail.Remove(0, tail.Length - 2800);
+            if (onLine is null || line is null) continue;
+            for (var i = 0; i < count; i++)
+            {
+                if (buffer[i] == '\n')
+                {
+                    onLine(line.ToString().TrimEnd('\r'));
+                    line.Clear();
+                }
+                else if (line.Length < 4096) line.Append(buffer[i]);
+            }
         }
         return tail.ToString().Trim();
     }

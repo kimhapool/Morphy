@@ -10,10 +10,28 @@ internal static class Rhwp
     private static readonly SemaphoreSlim InstallLock = new(1);
     private static string? executable;
 
-    public static async Task RunAsync(string staging, string[] arguments, CancellationToken token)
+    public static async Task RunAsync(string staging, string[] arguments, CancellationToken token,
+        Action<int, int>? pageProgress = null)
     {
         var path = await InstallAsync(token).ConfigureAwait(false);
-        await Engines.RunAsync(path, arguments, token, staging, Encoding.UTF8, TimeSpan.FromMinutes(8)).ConfigureAwait(false);
+        int total = 0, done = 0;
+        await Engines.RunAsync(path, arguments, token, staging, Encoding.UTF8, TimeSpan.FromMinutes(8),
+            pageProgress is null ? null : ReadPage).ConfigureAwait(false);
+
+        void ReadPage(string line)
+        {
+            if (line.StartsWith("문서 로드 완료:", StringComparison.Ordinal) && line.EndsWith("페이지)", StringComparison.Ordinal))
+            {
+                var start = line.LastIndexOf('(') + 1;
+                if (start > 0 && start < line.Length - 4 && int.TryParse(line.AsSpan(start..^4), out var pages) && pages > 0)
+                {
+                    total = pages;
+                    pageProgress?.Invoke(0, total);
+                }
+            }
+            else if (total > 0 && done < total && line.TrimStart().StartsWith('→'))
+                pageProgress?.Invoke(++done, total);
+        }
     }
 
     private static async Task<string> InstallAsync(CancellationToken token)

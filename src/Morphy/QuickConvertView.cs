@@ -13,12 +13,12 @@ internal sealed class QuickConvertView : Canvas
     private const double Padding = 17;
     private const double HubHeight = 116;
     private const double CompactTargetHeight = 46;
-    private static readonly Brush Face = Glass("#F2FFFFFF", "#D9ECF5FF", "#D7E3EBFF");
-    private static readonly Brush Facet = Glass("#9BFFFFFF", "#30D8E6FF", "#6BD7E8FA");
-    private static readonly Brush Hub = Glass("#FAFFFFFF", "#F3F0FAFF", "#F4E6EDFF");
-    private static readonly Brush Rim = Glass("#FFFFFFFF", "#8E8BB6E7", "#FBEAF7FF");
-    private static readonly Brush Seam = Glass("#FCFFFFFF", "#B8ABC9F0", "#E5FFFFFF");
-    private static readonly Brush Selected = Glass("#FF3C63F0", "#FF2446CB", "#FF2340B9");
+    private static readonly Brush Face = Glass("#D92C3B5D", "#DE202941", "#E511192F");
+    private static readonly Brush Facet = Glass("#475877A0", "#2324365B", "#47121A32");
+    private static readonly Brush Hub = Glass("#F22B3754", "#F41D2845", "#F7121B32");
+    private static readonly Brush Rim = Glass("#92DEF6FF", "#6089ACD3", "#7D7A98C7");
+    private static readonly Brush Seam = Glass("#6BA3BDE8", "#335B77A7", "#54869AC4");
+    private static readonly Brush Selected = Glass("#FF98F8FF", "#FF88D7FF", "#FFA2AFFF");
 
     private sealed record Target(Geometry Area, Shape Surface, Shape Glyph, TextBlock Label, Brush IconInk);
     private readonly Dictionary<string, Target> targets = [];
@@ -215,6 +215,10 @@ internal sealed class QuickConvertView : Canvas
         {
             target.Surface.Fill = selected ? Selected : Facet;
             target.Surface.Stroke = selected ? Rim : Seam;
+            target.Surface.Effect = selected ? new DropShadowEffect
+            {
+                Color = Color.FromRgb(81, 207, 255), BlurRadius = 19, ShadowDepth = 0, Opacity = .62
+            } : null;
             target.Label.Foreground = View.Resource(selected ? "OnAccent" : "Ink");
             target.Glyph.Stroke = selected ? View.Resource("OnAccent") : target.IconInk;
         }
@@ -230,10 +234,11 @@ internal sealed class QuickConvertView : Canvas
             StrokeLineJoin = PenLineJoin.Round, ToolTip = format.Name
         };
         var glyph = FormatVisuals.Glyph(tone.Glyph, tone.Ink, 17, 1.5);
-        var label = FormatVisuals.Text(format.Label, 13.5, FontWeights.Bold, View.Resource("Ink"));
+        if (!compact) glyph.Visibility = Visibility.Collapsed;
+        var label = FormatVisuals.Text(format.Label, 14, FontWeights.Bold, View.Resource("Ink"));
         label.HorizontalAlignment = HorizontalAlignment.Center;
         label.VerticalAlignment = VerticalAlignment.Center;
-        label.Margin = compact ? new Thickness(7, 0, 0, 0) : new Thickness(0, 4, 0, 0);
+        label.Margin = compact ? new Thickness(7, 0, 0, 0) : new Thickness(0);
         var content = new StackPanel
         {
             Orientation = compact ? Orientation.Horizontal : Orientation.Vertical,
@@ -294,7 +299,7 @@ internal sealed class QuickConvertView : Canvas
 
     private static DropShadowEffect Shadow(double blur, double depth, double opacity) => new()
     {
-        Color = Color.FromRgb(38, 56, 106), Opacity = opacity, BlurRadius = blur, ShadowDepth = depth,
+        Color = Color.FromRgb(3, 10, 28), Opacity = opacity, BlurRadius = blur, ShadowDepth = depth,
         Direction = 270, RenderingBias = RenderingBias.Performance
     };
 
