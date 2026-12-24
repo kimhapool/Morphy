@@ -33,7 +33,6 @@
    <GradientStop Color="#12162142" Offset="1"/>
   </LinearGradientBrush>
   <Geometry x:Key="MorphyMark">M 4 25 V 12 Q 4 5 9 10 L 17 20 L 25 10 Q 30 5 30 12 V 25 M 10 24 L 17 15 L 24 24</Geometry>
-  <Geometry x:Key="SwitchIcon">M 3.5 7.5 H 14.25 Q 16 7.5 17.25 6.25 L 20 3.5 M 20 3.5 V 8.5 M 20 3.5 H 15 M 20.5 16.5 H 9.75 Q 8 16.5 6.75 17.75 L 4 20.5 M 4 20.5 V 15.5 M 4 20.5 H 9</Geometry>
   <Geometry x:Key="PlusIcon">M 12 5 L 12 19 M 5 12 L 19 12</Geometry>
   <Geometry x:Key="ArrowIcon">M 4 12 L 20 12 M 14 6 L 20 12 L 14 18</Geometry>
   <Geometry x:Key="FolderIcon">M 3 6 L 9 6 L 11 8 L 21 8 L 21 19 L 3 19 Z</Geometry>

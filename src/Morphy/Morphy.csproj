@@ -9,10 +9,10 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>Switch.ico</ApplicationIcon>
+    <ApplicationIcon>Morphy.ico</ApplicationIcon>
     <AssemblyName>Morphy</AssemblyName>
     <Product>Morphy</Product>
-    <Version>0.3.0</Version>
+    <Version>0.3.0.1</Version>
     <RhwpArchive Condition="'$(RhwpArchive)' == ''">$(MSBuildProjectDirectory)\obj\engines\rhwp-v0.9.1-windows-x86_64.zip</RhwpArchive>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
@@ -28,7 +28,7 @@
     <PackageReference Include="ExcelDataReader" Version="3.9.0" />
     <PackageReference Include="ExcelNumberFormat" Version="1.1.0" />
     <PackageReference Include="PDFsharp-WPF" Version="6.2.4" />
-    <Resource Include="Switch.ico" />
+    <Resource Include="Morphy.ico" />
     <Resource Include="THIRD-PARTY-NOTICES.txt" />
     <EmbeddedResource Include="$(RhwpArchive)" LogicalName="Morphy.Rhwp.zip" />
   </ItemGroup>

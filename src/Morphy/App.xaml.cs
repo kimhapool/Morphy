@@ -163,9 +163,9 @@ public partial class App : Application
 
     private void SetTray()
     {
-        var resources = GetResourceStream(new Uri("Switch.ico", UriKind.Relative));
+        var resources = GetResourceStream(new Uri("Morphy.ico", UriKind.Relative));
         using var stream = resources!.Stream;
-        using var icon = new System.Drawing.Icon(stream, 32, 32);
+        using var icon = new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Morphy 열기", null, (_, _) => ShowMain());
         trayGesture = new Forms.ToolStripMenuItem("파일 변환 제스처", null, (_, _) => ToggleGesture()) { Checked = State.GestureEnabled };

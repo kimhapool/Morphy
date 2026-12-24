@@ -79,7 +79,7 @@ Morphy 내장 엔진은 파일의 구조를 읽고 텍스트, 표, 지원하는 
 [릴리즈](https://github.com/kimhapool/Morphy/releases)에서 MSI와 SHA-256을 확인할 수 있습니다. MSI에는 Authenticode 서명이 없습니다. PowerShell에서 다운로드한 파일의 SHA-256을 계산해 릴리즈의 값과 비교하세요.
 
 ```powershell
-Get-FileHash .\Morphy-0.3.0-x64.msi -Algorithm SHA256
+Get-FileHash .\Morphy-0.3.0.1-x64.msi -Algorithm SHA256
 ```
 
 [변경 사항](CHANGELOG.md)과 [보안 제보 안내](SECURITY.md)를 확인하세요. 빠른 변환의 Ctrl 드래그 동작은 [Filee](https://filee.sh/)에서 영감을 받았습니다.
@@ -97,11 +97,11 @@ MSI를 만드는 경우 WiX 5.0.2를 설치하고 아래 명령을 실행합니�
 ```powershell
 dotnet tool install --global wix --version 5.0.2
 Push-Location .\installer
-wix build .\Morphy.wxs -arch x64 -d Version=0.3.0 -d "PublishDir=$((Resolve-Path ..\publish).Path)" -o ..\publish\Morphy-0.3.0-x64.msi
+wix build .\Morphy.wxs -arch x64 -d Version=0.3.1 -d "PublishDir=$((Resolve-Path ..\publish).Path)" -o ..\publish\Morphy-0.3.0.1-x64.msi
 Pop-Location
 ```
 
-이 소스의 앱과 Windows Installer 빌드 버전은 `0.3.0`입니다. 이전 MSI 내부 버전 `0.2.1`에서 업그레이드할 수 있습니다.
+앱 버전은 `0.3.0.1`입니다. Windows Installer는 버전의 앞 세 자리만 비교하므로 `0.3.0`에서 업그레이드할 수 있도록 MSI 내부 버전은 `0.3.1`을 사용합니다.
 
 첫 빌드에서 rhwp Windows 배포 ZIP을 내려받고 SHA-256을 검증합니다. 압축에 포함된 rhwp 라이선스와 고지문은 첫 한글 변환 시 `%LOCALAPPDATA%\Kixha\Morphy\engines\rhwp-0.9.1`에 엔진과 함께 풀립니다. 이미지 엔진과 .NET 런타임 관련 [고지문](src/Morphy/THIRD-PARTY-NOTICES.txt)은 앱의 설정에서도 열 수 있습니다.
 

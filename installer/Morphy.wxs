@@ -3,7 +3,7 @@
            UpgradeCode="D9577DB0-369A-45EF-8D6B-EBE6945BCB94" Scope="perUser">
     <MajorUpgrade DowngradeErrorMessage="A newer version of Morphy is already installed." />
     <MediaTemplate EmbedCab="yes" />
-    <Icon Id="MorphyIcon" SourceFile="..\src\Morphy\Switch.ico" />
+    <Icon Id="MorphyIcon" SourceFile="..\src\Morphy\Morphy.ico" />
     <Property Id="ARPPRODUCTICON" Value="MorphyIcon" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/kimhapool/Morphy" />
     <StandardDirectory Id="LocalAppDataFolder">

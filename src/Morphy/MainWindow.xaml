@@ -2,13 +2,13 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Title="Morphy" Width="890" Height="564" MinWidth="760" MinHeight="510"
- WindowStartupLocation="CenterScreen" Icon="Switch.ico" WindowStyle="None"
+ WindowStartupLocation="CenterScreen" Icon="Morphy.ico" WindowStyle="None"
  Background="Transparent" Foreground="{StaticResource Ink}"
  FontFamily="Segoe UI Variable Text, Noto Sans KR, Malgun Gothic" UseLayoutRounding="True"
  SnapsToDevicePixels="True" AllowDrop="True" PreviewDragOver="OnPreviewDragOver"
  PreviewDragLeave="OnPreviewDragLeave" PreviewDrop="OnPreviewDrop">
  <WindowChrome.WindowChrome>
-  <WindowChrome CaptionHeight="66" ResizeBorderThickness="6" GlassFrameThickness="0" UseAeroCaptionButtons="False"/>
+  <WindowChrome CaptionHeight="66" ResizeBorderThickness="8" GlassFrameThickness="0" CornerRadius="36" UseAeroCaptionButtons="False"/>
  </WindowChrome.WindowChrome>
  <Window.Resources>
   <Style x:Key="HeaderAction" TargetType="Button" BasedOn="{StaticResource Quiet}">
